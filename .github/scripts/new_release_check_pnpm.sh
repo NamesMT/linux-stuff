@@ -11,6 +11,10 @@ check_version() {
     echo "Found a new version: $1. Tagging this repository to trigger rebuild"
     git tag $TAG_NAME
     git push origin $TAG_NAME
+    # Tags pushed with the default GITHUB_TOKEN don't trigger `push` workflows,
+    # so dispatch the image builds explicitly on the new tag.
+    gh workflow run build_image_alpine_pnpm.yml --ref "$TAG_NAME"
+    gh workflow run build_image_arch_pnpm.yml --ref "$TAG_NAME"
   fi
 }
 

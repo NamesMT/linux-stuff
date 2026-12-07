@@ -5,13 +5,16 @@ on:
     - cron: "0 20 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: write # push new pnpm* tags
+  actions: write # dispatch the image build workflows
+
 jobs:
   check-tags:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
       with:
-        token: ${{ secrets.TOKEN }}
         fetch-depth: 0
     - name: Check for new tags
       env:

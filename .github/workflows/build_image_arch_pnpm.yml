@@ -37,10 +37,11 @@ jobs:
       - name: Container Details
         id: container_detail
         run: |
-          if [ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]; then
-            TAG=$(git tag --sort=-v:refname | head -1)
+          if [ "$GITHUB_REF_TYPE" == "tag" ]; then
+            # Tag push, or workflow_dispatch on a tag (from the release check)
+            TAG="$GITHUB_REF_NAME"
           else
-            TAG=$(echo ${{ github.ref }} | cut -d/ -f3)
+            TAG=$(git tag --sort=-v:refname | head -1)
           fi
 
           # Use the repository name as the image name for simplicity
