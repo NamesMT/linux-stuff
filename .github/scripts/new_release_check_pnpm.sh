@@ -33,7 +33,8 @@ else
 fi
 
 # GET THE TAG NAME AS WE USE IT FOR OUR OWN TAGS
-echo $RELEASES | jq -c '.[]' |
+# Oldest first, so the newest version is built last and owns the floating image tags
+echo $RELEASES | jq -c 'reverse | .[]' |
   while IFS=$"\n" read -r VAR; do
     VERSION=$(echo "$VAR" | jq -r '.tag_name')
     # ONLY PROCESS SEMVER TAGS LIKE v11.22.0:
