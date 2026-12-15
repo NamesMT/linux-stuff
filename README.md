@@ -8,6 +8,7 @@
 ### Features:
 
 - Latest Node LTS & pnpm (**node** tag)
+  - pnpm is a standalone binary, so it keeps working when the Node version changes
   - [@antfu/ni](https://github.com/antfu/ni)
 - aws-cli v2 from the distro repo (**aws** tag)
 - git + Oh My Zsh! (**dev** tag)
@@ -44,7 +45,7 @@ docker run -it --rm namesmt/linux-stuff:alpine-node-dev_pnpm10.16.0
 
 #### Arch:
 
-Available on Docker registry: *(Arch builds mirror the Alpine ones on an `archlinux:latest` base — Node/pnpm via pacman+corepack, same zsh/oh-my-zsh dev setup, same distro aws-cli v2)*
+Available on Docker registry: *(Arch builds mirror the Alpine ones on an `archlinux:latest` base — Node via pacman, pnpm as the same standalone binary, same zsh/oh-my-zsh dev setup, same distro aws-cli v2)*
 ```sh
 docker run -it --rm namesmt/linux-stuff:arch-node-dev
 
@@ -127,11 +128,11 @@ docker push "${imageName}:${imageTag}"
 
 #### Alpine:
 
-Automated by `.github/workflows/build_image_alpine_pnpm.yml` (multi-arch `linux/amd64` + `linux/arm64`), triggered on `pnpm*` git tags and `workflow_dispatch`. Pushes `namesmt/linux-stuff:alpine-*` (and legacy `namesmt/images-alpine:*`).
+Automated by `.github/workflows/build_image_alpine_pnpm.yml` (multi-arch `linux/amd64` + `linux/arm64`), triggered on `pnpm*` git tags, on `main` pushes touching `alpine/**` or `scripts/**`, and `workflow_dispatch`. Pushes `namesmt/linux-stuff:alpine-*` (and legacy `namesmt/images-alpine:*`).
 
 #### Arch:
 
-Automated by `.github/workflows/build_image_arch_pnpm.yml` (`linux/amd64` only — Arch Linux officially ships x86_64, and `archlinux:latest` has no arm64 manifest), triggered on the same `pnpm*` git tags and `workflow_dispatch`. Pushes `namesmt/linux-stuff:arch-*` (and legacy `namesmt/images-arch:*`). Manual build (each stage builds on the previously-pushed image):
+Automated by `.github/workflows/build_image_arch_pnpm.yml` (`linux/amd64` only — Arch Linux officially ships x86_64, and `archlinux:latest` has no arm64 manifest), triggered on the same `pnpm*` git tags, on `main` pushes touching `arch/**` or `scripts/**`, and `workflow_dispatch`. Pushes `namesmt/linux-stuff:arch-*` (and legacy `namesmt/images-arch:*`). Manual build (each stage builds on the previously-pushed image):
 
 ```sh
 export imageName=namesmt/linux-stuff

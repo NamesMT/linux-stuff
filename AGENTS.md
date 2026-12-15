@@ -53,11 +53,12 @@ tests/run.sh namesmt/linux-stuff:alpine-node-dev
 
 ## Structure
 
-- `alpine/` — the four Alpine Dockerfiles, `alpine-node-dev.sh` (host bootstrap), `scripts/` (`install-fnm.sh`, `install-docker.sh`, `install-glibc.sh`, `install-bun.sh`) and `assets/` (a patched fnm 1.35.1 archive that no tracked script references).
+- `alpine/` — the four Alpine Dockerfiles, `alpine-node-dev.sh` (host bootstrap) and `scripts/` (`install-fnm.sh`, `install-docker.sh`, `install-glibc.sh`, `install-bun.sh`).
+- `scripts/` — `git-remote-changer.sh`, the `git-ssh` / `git-https` aliases, shared by every dev image and host bootstrap.
 - `arch/` — the four Arch Dockerfiles, `arch-init.sh` (new-install setup: keyring, packages, user, WSL default user) and `arch-node-dev.sh` (host bootstrap).
 - `ubuntu/` — `ubuntu-node-dev.sh` host bootstrap only; there is no Ubuntu image.
 - `tests/` — `run.sh` + `drive.py`: pty-driven interactive zsh smoke tests for a built image (see `tests/README.md`).
-- `.github/workflows/` — `build_image_alpine_pnpm.yml` and `build_image_arch_pnpm.yml` (on `pnpm*` tags or manual dispatch), `check_new_release_pnpm.yml` (daily cron).
+- `.github/workflows/` — `build_image_alpine_pnpm.yml` and `build_image_arch_pnpm.yml` (on `pnpm*` tags, on `main` pushes touching their own distro dir plus `scripts/`, or manual dispatch), `check_new_release_pnpm.yml` (daily cron).
 - `.github/scripts/new_release_check_pnpm.sh` — tags `pnpm<version>` and pushes it, which is what triggers the two build workflows.
 
 ## Conventions
@@ -107,11 +108,17 @@ tests/run.sh namesmt/linux-stuff:alpine-node-dev
 - Arch images are `linux/amd64` only — `archlinux:latest` publishes no arm64 manifest; Alpine builds `linux/amd64,linux/arm64`.
 - Alpine takes aws-cli from the distro repo: the official prebuilt aws-cli v2 binary is glibc-only and fails on musl (`dladdr1`) even with `gcompat`.
 - `mandoc` is installed with aws-cli so `aws help` can render man pages; `groff` is avoided to keep the layer small.
-- `ADD https://registry.npmjs.org/-/package/pnpm/dist-tags latest_pnpm` is the cache-buster that re-runs `corepack prepare` on a new pnpm release — it deliberately uses the npm registry instead of the rate-limited GitHub API.
+- pnpm is a **standalone binary** from `get.pnpm.io`, not corepack: a corepack shim is written into the active Node's `bin`, so any Node change (an image rebuild, or fnm on the host) strands it. The binary needs no Node at all.
+- Verified on musl (Alpine `node:lts-alpine3.24`, same installer) — the arm64 leg is what to watch:
+  - `12.x`: x64 + arm64, installed to `$PNPM_HOME/bin/`.
+  - `11.x`: x64 works; **arm64 aborts** (every v11 arm64-musl build segfaults upstream, pnpm#10443) — a `pnpm11*` tag fails the Alpine arm64 build.
+  - `10.x`: installs and runs on both, but to the v10 layout `$PNPM_HOME/pnpm`, **not** `$PNPM_HOME/bin/pnpm`, so the `test -x` guard fails. Use 12.x or newer.
+- `ADD https://registry.npmjs.org/-/package/pnpm/dist-tags latest_pnpm` is the cache-buster that re-runs the pnpm install on a new release — it deliberately uses the npm registry instead of the rate-limited GitHub API.
 - `new_release_check_pnpm.sh` only accepts plain `vX.Y.Z` tags (skips rc/alpha/beta and `@pnpm/foo@…` subpackage tags); a manual dispatch has no tag to read and falls back to `git tag --sort=-v:refname | head -1`.
 - `install-bun.sh` pins glibc `2.34-r0` (with its own removal of `gcompat`/`glibc`/`glibc-bin`) because bun's musl build breaks on the newer glibc; `install-glibc.sh` is the general-purpose installer and pins `2.35-r1`. A real glibc conflicts with the `gcompat` shim, so remove `gcompat` before installing one.
 - The build workflows derive the image name from `GITHUB_REPOSITORY` lowercased, so they push `namesmt/linux-stuff` regardless of the git remote's casing, plus the legacy mirror tags.
 - Both images switch the default shell to zsh by rewriting `/etc/passwd` and set `SHELL=/bin/zsh`; Alpine's base image also clears the `node` image `ENTRYPOINT`.
-- Releasing is automated: pushing a `pnpm*` tag rebuilds every variant and pushes both the plain and suffixed tags. A manual dispatch reads the newest tag instead.
+- **`ENV PATH` is not enough for pnpm.** At build time the zsh `SHELL` resets PATH from `/etc/passwd`, and at login `/etc/zsh/zprofile` sources `/etc/profile`, which rebuilds PATH again — so anything added only via `ENV` is invisible to `RUN` steps and to `zsh -lc`. The one place sourced in every shell mode is `/etc/profile.d/pnpm.sh`, which the base image writes. A `RUN` that needs pnpm also exports PATH inline.
+- Releasing is automated: pushing a `pnpm*` tag rebuilds every variant and pushes both the plain and suffixed tags. A manual dispatch, or a `main` push touching the paths filter, reads the newest tag for `PNPM_VERSION` and republishes **only** the floating tags — the pinned `<variant>_pnpm<version>` tag is never rewritten once a release tag exists.
 - `zsh-autocomplete` is pinned to `b7393e8`, the last commit before the `50a99a6` async rewrite: from there on real-time completion silently renders nothing under Oh My Zsh because `zasync` is autoloaded from a directory (upstream #907; fix unmerged as #903). It is listed after `F-Sy-H` so the highlighter loads first and does not warn about its late-bound widgets. `tests/run.sh` fails if this regresses — re-check upstream before unpinning.
 - The zsh-in-docker fetch is `curl -fsSL` plus a `test -f "$HOME/.zshrc"` guard. `sh -c "$(wget -qO- …)"` fails silently and ships an image with no zsh config at all.
