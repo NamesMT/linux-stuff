@@ -26,8 +26,8 @@ RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
   -p zsh-autocomplete && \
   test -f "$HOME/.zshrc"
 
-# Pinned — rationale in AGENTS.md (real-time completion breaks after b7393e8).
+# Pinned — rationale in AGENTS.md (a floating clone makes image builds non-reproducible).
 RUN git clone -q https://github.com/marlonrichert/zsh-autocomplete.git \
       "$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" && \
-    git -C "$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" checkout -q b7393e8fcb7ec05d0aff198486d54465358b8164
+    git -C "$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" checkout -q 750cf53b56a2484ae2a3ab8892098d29b2755174
 ##
