@@ -77,6 +77,13 @@ else:
     zasync = ta.get('zasync', 'MISSING')
     check('zasync is not an unresolved stub', not zasync.startswith('builtin autoload'), zasync[:60])
 
+p = scen.get('pnpm', {})
+import re as _re
+_ver = _re.compile(r'^\d+\.\d+\.\d+$')
+check('pnpm resolves in a login shell', bool(_ver.match(p.get('login_version', ''))), p.get('login_version', '')[:40])
+check('pnpm runs without Node on PATH', bool(_ver.match(p.get('no_node_version', ''))), p.get('no_node_version', '')[:40])
+check('no corepack shim', p.get('corepack') in ('none', ''), p.get('corepack', '')[:40])
+
 failed = 0
 for name, ok, detail in checks:
     if ok:

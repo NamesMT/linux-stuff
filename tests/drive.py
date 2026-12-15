@@ -297,7 +297,38 @@ def scenario_typeahead(image: str) -> dict:
     }
 
 
+
+
+def scenario_pnpm(image: str) -> dict:
+    """pnpm must resolve in a *login* shell and without Node on PATH.
+
+    Corepack wrote its shim into the active Node bin, so a Node change made pnpm
+    vanish. The standalone binary does not depend on Node; both halves are
+    checked here because tests/run.sh drives an interactive shell, where
+    ~/.zshrc can mask a broken /etc/profile.d entry.
+    """
+    def sh(script: str) -> str:
+        proc = subprocess.run(
+            ["docker", "run", "--rm", "--entrypoint", "sh", image, "-c", script],
+            capture_output=True, text=True,
+        )
+        return (proc.stdout + proc.stderr).strip()
+
+    login = sh('zsh -lc "pnpm --version" 2>&1')
+    # No node on PATH at all: the binary must stand on its own.
+    no_node = sh('env -i PATH=/usr/local/bin:/usr/bin:/bin "'
+                 '$(dirname "$(command -v pnpm || echo /root/.local/share/pnpm/bin/pnpm)")/pnpm"'
+                 ' --version 2>&1')
+    corepack = sh("command -v corepack || echo none")
+    return {
+        "login_version": login.splitlines()[-1] if login else "",
+        "no_node_version": no_node.splitlines()[-1] if no_node else "",
+        "corepack": corepack,
+    }
+
+
 SCENARIOS = {
+    'pnpm': scenario_pnpm,
     'startup': scenario_startup,
     'highlight': scenario_highlight,
     'history_up': scenario_history_up,

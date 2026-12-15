@@ -8,6 +8,14 @@ on:
   push:
     tags:
       - 'pnpm*'
+    branches:
+      - main
+    # Rebuild when the recipe changes, not only when pnpm is released: without
+    # this a Dockerfile fix stays unpublished until the next pnpm tag.
+    paths:
+      - arch/**
+      - 'scripts/**'
+      - '.github/workflows/build_image_arch_pnpm.yml'
   workflow_dispatch:
 
 env:
@@ -49,7 +57,13 @@ jobs:
 
           # Set output parameters.
           echo "imageName=${IMAGE_NAME}" >> $GITHUB_OUTPUT
-          echo "suffix=${TAG}" >> $GITHUB_OUTPUT
+          # A branch build republishes the floating tags only: the pinned
+          # <variant>_pnpm<version> tag is immutable once the release tag exists.
+          if [ "$GITHUB_REF_TYPE" == "tag" ]; then
+            echo "suffix=_${TAG}" >> $GITHUB_OUTPUT
+          else
+            echo "suffix=" >> $GITHUB_OUTPUT
+          fi
           echo "pnpmVersion=${TAG:4}" >> $GITHUB_OUTPUT
 
       - name: Build arch-node
@@ -61,8 +75,7 @@ jobs:
           # Also push to old docker hub repo: `namesmt/images-arch`
           tags: |
             namesmt/images-arch:node
-            ${{ steps.container_detail.outputs.imageName }}:arch-node
-            ${{ steps.container_detail.outputs.imageName }}:arch-node_${{ steps.container_detail.outputs.suffix }}
+            ${{ steps.container_detail.outputs.imageName }}:arch-node${{ steps.container_detail.outputs.suffix }}
           build-args: |
             PNPM_VERSION=${{ steps.container_detail.outputs.pnpmVersion }}
 
@@ -74,8 +87,7 @@ jobs:
           push: true
           tags: |
             namesmt/images-arch:node-dev
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-dev
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-dev_${{ steps.container_detail.outputs.suffix }}
+            ${{ steps.container_detail.outputs.imageName }}:arch-node-dev${{ steps.container_detail.outputs.suffix }}
           build-args: |
             PNPM_VERSION=${{ steps.container_detail.outputs.pnpmVersion }}
 
@@ -87,8 +99,7 @@ jobs:
           push: true
           tags: |
             namesmt/images-arch:node-aws
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws_${{ steps.container_detail.outputs.suffix }}
+            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws${{ steps.container_detail.outputs.suffix }}
           build-args: |
             PNPM_VERSION=${{ steps.container_detail.outputs.pnpmVersion }}
 
@@ -100,7 +111,6 @@ jobs:
           push: true
           tags: |
             namesmt/images-arch:node-aws-dev
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws-dev
-            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws-dev_${{ steps.container_detail.outputs.suffix }}
+            ${{ steps.container_detail.outputs.imageName }}:arch-node-aws-dev${{ steps.container_detail.outputs.suffix }}
           build-args: |
             PNPM_VERSION=${{ steps.container_detail.outputs.pnpmVersion }}
