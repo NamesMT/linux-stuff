@@ -36,36 +36,34 @@ git clone -q https://github.com/marlonrichert/zsh-autocomplete.git \
 git -C "$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" checkout -q b7393e8fcb7ec05d0aff198486d54465358b8164
 
 # set zsh as default shell
-sudo sed -i 's/\/root:\/bin\/ash/\/root:\/bin\/zsh/g' /etc/passwd
-sudo sed -i 's/\/root:\/bin\/sh/\/root:\/bin\/zsh/g' /etc/passwd
+sudo sed -i 's|/root:/bin/ash|/root:/bin/zsh|' /etc/passwd
+sudo sed -i 's|/root:/bin/sh|/root:/bin/zsh|' /etc/passwd
 export SHELL=/bin/zsh
-exec /bin/zsh
 
-# Install fnm (patched for alpine zsh) and install lts node using fnm
+# Install fnm (patched for alpine zsh) and install lts node using fnm.
+# Sourced in the current shell rather than only by a new one, so the rest of this
+# script can use fnm; never depend on ~/.zshrc being re-read here.
 wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-fnm.sh -O- | sh
-source ~/.zshrc
+export PATH="$HOME/.local/share/fnm:$PATH"
+eval "$(fnm env --shell=bash)"
 fnm install --lts
+eval "$(fnm env --shell=bash)"
 
-# Setup the environment path for pnpm (XDG data dir)
-mkdir -p ~/.local/share/pnpm
-sudo touch /etc/profile.d/pnpmPath.sh && \
-  echo "export PNPM_HOME=\$HOME/.local/share/pnpm" | sudo tee -a /etc/profile.d/pnpmPath.sh && \
-  echo "export PATH=\$PNPM_HOME/bin:\$PNPM_HOME:\$PATH" | sudo tee -a /etc/profile.d/pnpmPath.sh && \
-  source /etc/profile.d/pnpmPath.sh
+# Install pnpm as a standalone binary, outside Node's bin directory.
+# Corepack's pnpm shim is written into the *active* Node's bin, so switching fnm
+# versions made pnpm disappear; this binary does not depend on Node at all.
+curl -fsSL https://get.pnpm.io/install.sh | bash -
 
-# Install pnpm and ni
-npm install --global corepack@latest
-corepack enable
-corepack prepare pnpm --activate
+# Install ni
 pnpm i -g @antfu/ni && \
   touch ~/.nirc && \
   echo 'defaultAgent=pnpm' | tee -a ~/.nirc && \
   echo 'globalAgent=pnpm' | tee -a ~/.nirc
 
 # Adding a simple command to change git remote connection from/to ssh/https
-sudo touch /etc/profile.d/gitRemoteChanger.sh && \
-  echo alias git-ssh=\'git remote set-url origin \"\$\(git remote get-url origin \| sed -E \'\\\'\'s,\^https://\(\[\^/\]\*\)/\(.\*\)\$,git@\\1:\\2,\'\\\'\'\)\"\' | sudo tee -a /etc/profile.d/gitRemoteChanger.sh && \
-  echo alias git-https=\'git remote set-url origin \"\$\(git remote get-url origin \| sed -E \'\\\'\'s,\^git@\(\[\^:\]\*\):/\*\(.\*\)\$,https://\\1/\\2,\'\\\'\'\)\"\' | sudo tee -a /etc/profile.d/gitRemoteChanger.sh && \
-  source /etc/profile.d/gitRemoteChanger.sh
+curl -fsSL \
+  https://raw.githubusercontent.com/NamesMT/linux-stuff/main/scripts/git-remote-changer.sh \
+  -o /tmp/git-remote-changer.sh
+sudo sh /tmp/git-remote-changer.sh
 
 echo "All done, please restart / open a new zsh shell to ensure everything is loaded correctly"
