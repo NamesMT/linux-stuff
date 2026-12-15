@@ -4,11 +4,10 @@ LABEL maintainer="dangquoctrung123@gmail.com"
 ## +dev: enhancements for development :D
 RUN pacman -Syu --noconfirm git less
 
-# Adding a simple command to change git remote connection from/to ssh/https
-RUN touch /etc/profile.d/gitRemoteChanger.sh && \
-  echo $'alias git-ssh=\'git remote set-url origin \"\$\(git remote get-url origin \| sed -E \'\\\'\'s,\^https://\(\[\^/\]\*\)/\(.\*\)\$,git@\\1:\\2,\'\\\'\'\)\"\' >> /etc/profile.d/gitRemoteChanger.sh' && \
-  echo $'alias git-https=\'git remote set-url origin \"\$\(git remote get-url origin \| sed -E \'\\\'\'s,\^git@\(\[\^:\]\*\):/\*\(.\*\)\$,https://\\1/\\2,\'\\\'\'\)\"\' >> /etc/profile.d/gitRemoteChanger.sh' && \
-  source /etc/profile.d/gitRemoteChanger.sh
+# Adding a simple command to change git remote connection from/to ssh/https.
+# The expressions live in scripts/git-remote-changer.sh, shared with the host bootstraps.
+ADD scripts/git-remote-changer.sh /tmp/git-remote-changer.sh
+RUN sh /tmp/git-remote-changer.sh && rm /tmp/git-remote-changer.sh
 
 # curl + guard: a failed fetch must fail the build, not silently ship an image with no zsh config.
 RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
