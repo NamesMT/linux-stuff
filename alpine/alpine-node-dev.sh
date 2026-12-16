@@ -28,6 +28,8 @@ if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
     -p https://github.com/zsh-users/zsh-completions \
     -p https://github.com/z-shell/F-Sy-H \
     -p zsh-autocomplete
+  test -s "$HOME/.zshrc"
+  test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
 fi
 touch "$HOME/.zshrc"
 if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then
@@ -127,8 +129,9 @@ fi
 append_once 'case ":$PATH:" in *":$PNPM_HOME/bin:"*) ;; *) export PATH="$PNPM_HOME/bin:$PATH" ;; esac' "$HOME/.zshrc"
 pnpm i -g @antfu/ni
 touch "$HOME/.nirc"
-sed -i '/^defaultAgent=/d; /^globalAgent=/d' "$HOME/.nirc"
-printf '%s\n' 'defaultAgent=pnpm' 'globalAgent=pnpm' >> "$HOME/.nirc"
+awk '!/^(defaultAgent|globalAgent)=/ { print }
+     END { print "defaultAgent=pnpm"; print "globalAgent=pnpm" }' "$HOME/.nirc" > "$tmp/nirc"
+cat "$tmp/nirc" > "$HOME/.nirc"
 
 admin sh <<'REMOTE_HELPER'
 #!/bin/sh

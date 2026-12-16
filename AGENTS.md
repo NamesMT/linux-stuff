@@ -1,14 +1,14 @@
 # AGENTS.md
 
 `linux-stuff` ships opinionated Node images and host bootstrap scripts for Alpine, Arch and Ubuntu.
-There is no package.json or build system — the Dockerfiles and shell scripts are the product, with
+The repository uses Buildx Bake and Python to assemble scripts — the Dockerfiles and shell scripts are the product, with
 `tests/` holding pty-driven interactive smoke tests. Images are published to Docker Hub as
 `namesmt/linux-stuff`, with legacy mirrors
 `namesmt/images-alpine` and `namesmt/images-arch` pushed alongside.
 
 Each distro has four variants: `{alpine,arch}-node` (Node LTS + pnpm + `@antfu/ni`), `-node-dev`
-(adds git, less, zsh + Oh My Zsh with the spaceship theme) and the two `-node-aws`/`-node-aws-dev`
-variants that add the distro's aws-cli v2. Every build also pushes a suffixed tag for CI pinning:
+(adds git and Oh My Zsh with the spaceship theme) and the two `-node-aws`/`-node-aws-dev`
+variants that add the distro's aws-cli v2. Release builds fill missing suffixed tags for CI pinning:
 `<image>:<variant>_pnpm<version>` (e.g. `namesmt/linux-stuff:alpine-node-dev_pnpm12.29.0`); the
 suffix is the `pnpm*` git tag the build read.
 

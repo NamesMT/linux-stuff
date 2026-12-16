@@ -13,6 +13,8 @@ if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
     -p https://github.com/zsh-users/zsh-completions \
     -p https://github.com/z-shell/F-Sy-H \
     -p zsh-autocomplete
+  test -s "$HOME/.zshrc"
+  test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
 fi
 touch "$HOME/.zshrc"
 if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then

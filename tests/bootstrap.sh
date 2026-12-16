@@ -27,7 +27,7 @@ docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '
   sudo -Hu developer zsh -lic "
     set -e
     before=\$(command -v pnpm)
-    major=\$(node -p \"process.versions.node.split(String.fromCharCode(46))[0]\")
+    major=\$(node -p \"parseInt(process.versions.node)\")
     fnm install \$((major-2)) --use
     test \$(node -p \"parseInt(process.versions.node)\") -ne \$major
     test \$(command -v pnpm) = \$before

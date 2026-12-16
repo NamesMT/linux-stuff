@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: images-${{ inputs.release || github.ref }}
+  group: images-${{ inputs.release && format('refs/tags/pnpm{0}', inputs.release) || github.ref }}
   cancel-in-progress: false
 
 jobs:

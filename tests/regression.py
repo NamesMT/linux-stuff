@@ -81,6 +81,36 @@ INSTALL
             self.shell(code, FAIL="")
         self.assertEqual((self.dir / ".nirc").read_text(), "defaultAgent=pnpm\nglobalAgent=pnpm\n")
 
+    def test_complete_piped_installers(self):
+        # Redirect the embedded profile writer into the fixture. Never invoke sudo.
+        self.stub("sudo", 'exec "$@"')
+        self.stub("id", "echo developer")
+        self.stub("usermod", 'echo "$@" >> "$HOME/accounts"')
+        for cmd in ("apk", "apt-get", "pacman", "zsh", "fnm", "wget"):
+            self.stub(cmd, "exit 0")
+        self.stub("git", 'if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi')
+        self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
+        self.stub("env", """[[ $* == *"zsh -lic"* ]]""")
+        self.stub("curl", """if [[ $1 == -fsSL && $2 == -o ]]; then
+  echo 'mkdir -p "$HOME/.oh-my-zsh"; touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"; echo "# config" > "$HOME/.zshrc"' > "$3"
+else
+  echo 'mkdir -p "$PNPM_HOME/bin"; cp "$HOME/fnm" "$PNPM_HOME/bin/pnpm"' > "$4"
+fi""")
+        for distro in ("arch", "alpine", "ubuntu"):
+            home = self.dir / distro
+            home.mkdir()
+            (home / "fnm").symlink_to(self.dir / "fnm")
+            installer = (ROOT / distro / f"{distro}-node-dev.sh").read_text()
+            self.assertNotIn("/etc/passwd", installer)
+            installer = installer.replace("/etc/profile.d/gitRemoteChanger.sh", '"$HOME/remote"')
+            for _ in range(2):
+                out = self.shell(installer, HOME=str(home))
+                self.assertIn("Installation complete", out)
+            self.assertEqual((home / "accounts").read_text().splitlines(),
+                             [f"-s {self.dir}/zsh developer"] * 2)
+            self.assertEqual((home / ".zshrc").read_text().count("fnm env"), 1)
+            self.assertEqual((home / ".nirc").read_text().count("defaultAgent=pnpm"), 1)
+
     def test_release_retry(self):
         self.stub("git", "exit 0")  # Already tagged, with missing images.
         self.stub("gh", 'echo "$@"')
