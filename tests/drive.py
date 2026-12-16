@@ -49,6 +49,7 @@ ANSI_OSC = re.compile(rb'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)')
 
 # Anything here in output means the shell is misbehaving in front of the user.
 ERROR_PATTERNS = (
+    "[oh-my-zsh] plugin 'F-Sy-H' not found",
     'unhandled ZLE widget',
     'command not found',
     'terminfo[',

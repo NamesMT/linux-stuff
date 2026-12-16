@@ -11,7 +11,7 @@ if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
     -p z \
     -p https://github.com/zsh-users/zsh-autosuggestions \
     -p https://github.com/zsh-users/zsh-completions \
-    -p https://github.com/z-shell/F-Sy-H \
+    -p F-Sy-H \
     -p zsh-autocomplete
   test -s "$HOME/.zshrc"
   test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"

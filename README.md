@@ -62,6 +62,14 @@ They change that account’s shell, install system packages, configure Zsh, and 
 Back up custom shell configuration first. Existing Oh My Zsh installations keep their theme and plugin list.
 On a minimal Alpine installation, install Bash, wget and sudo as root before starting.
 
+If Oh My Zsh reports a missing F-Sy-H plugin, run this in the affected Zsh session.
+The helper preserves an incomplete directory as a sibling backup and leaves a readable, nonempty entrypoint alone.
+
+```zsh
+curl -fsSL https://raw.githubusercontent.com/NamesMT/linux-stuff/main/scripts/install-fsh.sh |
+  bash -s -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" && exec zsh -l
+```
+
 #### Alpine:
 
 ##### `alpine-node-dev` dev environment setup:

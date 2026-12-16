@@ -88,7 +88,9 @@ INSTALL
         self.stub("usermod", 'echo "$@" >> "$HOME/accounts"')
         for cmd in ("apk", "apt-get", "pacman", "zsh", "fnm", "wget"):
             self.stub(cmd, "exit 0")
-        self.stub("git", 'if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi')
+        self.stub("zsh", """if [[ $1 == -lic ]]; then echo "$HOME/.oh-my-zsh/custom" > "$4"; fi""")
+        self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"
+elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; fi""")
         self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
         self.stub("env", """[[ $* == *"zsh -lic"* ]]""")
         self.stub("curl", """if [[ $1 == -fsSL && $2 == -o ]]; then
@@ -110,6 +112,25 @@ fi""")
                              [f"-s {self.dir}/zsh developer"] * 2)
             self.assertEqual((home / ".zshrc").read_text().count("fnm env"), 1)
             self.assertEqual((home / ".nirc").read_text().count("defaultAgent=pnpm"), 1)
+
+    def test_highlighter_repair(self):
+        custom = self.dir / "custom space"
+        dest = custom / "plugins/F-Sy-H"
+        dest.mkdir(parents=True)
+        (dest / "keep").touch()
+        code = (ROOT / "scripts/install-fsh.sh").read_text()
+        self.env["ZSH_CUSTOM"] = str(custom)
+        self.stub("git", "exit 1")
+        self.shell(code, False)
+        self.assertTrue((dest / "keep").exists())
+        self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"
+elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; fi""")
+        self.stub("zsh", "exit 0")
+        self.shell(code)
+        self.assertTrue((dest / "F-Sy-H.plugin.zsh").exists())
+        self.assertEqual(len(list(dest.parent.glob("F-Sy-H.backup.*/keep"))), 1)
+        self.stub("git", "exit 1")
+        self.shell(code)
 
     def test_release_retry(self):
         self.stub("git", "exit 0")  # Already tagged, with missing images.

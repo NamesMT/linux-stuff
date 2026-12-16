@@ -62,9 +62,11 @@ RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
   -p z \
   -p https://github.com/zsh-users/zsh-autosuggestions \
   -p https://github.com/zsh-users/zsh-completions \
-  -p https://github.com/z-shell/F-Sy-H \
+  -p F-Sy-H \
   -p zsh-autocomplete && \
   test -f "$HOME/.zshrc" && rm /tmp/zsh-in-docker.sh
+
+RUN --mount=type=bind,source=scripts/install-fsh.sh,target=/tmp/fsh.sh bash /tmp/fsh.sh
 
 # Pinned — rationale in AGENTS.md (a floating clone makes image builds non-reproducible).
 RUN plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" && \

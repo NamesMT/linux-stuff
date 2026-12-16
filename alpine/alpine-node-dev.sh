@@ -26,7 +26,7 @@ if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
     -p z \
     -p https://github.com/zsh-users/zsh-autosuggestions \
     -p https://github.com/zsh-users/zsh-completions \
-    -p https://github.com/z-shell/F-Sy-H \
+    -p F-Sy-H \
     -p zsh-autocomplete
   test -s "$HOME/.zshrc"
   test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
@@ -50,6 +50,42 @@ fi
 git -C "$plugin" checkout -q "$pin"
 SHELL=$(command -v zsh)
 export SHELL
+
+# A custom directory set in .zshrc may differ from the inherited one.
+if ! zsh -lic 'print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1"' \
+    zsh "$tmp/custom" > "$tmp/probe.log" 2>&1; then
+  cat "$tmp/probe.log" >&2
+  exit 1
+fi
+bash -s -- "$(cat "$tmp/custom")" <<'FSH_INSTALL'
+#!/usr/bin/env bash
+# Pass the active Oh My Zsh custom directory when calling from Zsh.
+set -euo pipefail
+install_fsh() {
+  local custom=${1:-${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}}
+  local pin=a4bfd52db3701820a5617683835c0ba4b23ed0f5
+  local dest="$custom/plugins/F-Sy-H" entry=F-Sy-H.plugin.zsh
+  [[ $custom == /* ]] || { echo "Expected an absolute ZSH_CUSTOM path" >&2; return 1; }
+  if [[ -s $dest/$entry && -r $dest/$entry ]]; then return 0; fi
+  mkdir -p "$custom/plugins"
+  work=$(mktemp -d "$custom/plugins/.fsh.XXXXXXXX")
+  trap 'rm -rf "$work"' EXIT
+  git init -q "$work/new"
+  git -C "$work/new" fetch -q --depth=1 https://github.com/z-shell/F-Sy-H.git "$pin"
+  git -C "$work/new" checkout -q --detach FETCH_HEAD
+  test -s "$work/new/$entry"
+  zsh -fn "$work/new/$entry"
+  if [[ -e $dest || -L $dest ]]; then
+    local backup="$dest.backup.${work##*.}"
+    mv -T "$dest" "$backup"
+    echo "Saved previous plugin at $backup"
+  fi
+  mv -T "$work/new" "$dest"
+  test -r "$dest/$entry"
+  echo "Installed $dest/$entry"
+}
+install_fsh "${1:-}" </dev/null
+FSH_INSTALL
 
 if ! grep -q '^_linux_stuff_completions()' "$HOME/.zshrc"; then
   cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
@@ -160,7 +196,11 @@ REMOTE_HELPER
 
 # Verify a new shell without inheriting this installer's tool paths.
 env -u FNM_MULTISHELL_PATH -u PNPM_HOME PATH=/usr/local/bin:/usr/bin:/bin \
-  zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version'
+  zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
+if grep -Fq "[oh-my-zsh] plugin 'F-Sy-H' not found" "$tmp/login.log"; then
+  echo "Check ZSH_CUSTOM and the F-Sy-H entry in ~/.zshrc" >&2
+  exit 1
+fi
 user=$(id -un)
 admin usermod -s "$SHELL" "$user"
 echo "Installation complete. Open a new Zsh login shell."
