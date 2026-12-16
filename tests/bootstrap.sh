@@ -18,10 +18,12 @@ docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '
   echo "developer ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/bootstrap
   chmod 440 /etc/sudoers.d/bootstrap
   cd /home/developer
+  other=$(grep "^untouched:" /etc/passwd)
   for run in 1 2; do
     cat /install | sudo -Hu developer bash
-    grep -q "^untouched:.*:/bin/bash$" /etc/passwd
-    grep -q "^developer:.*:/bin/zsh$" /etc/passwd
+    grep -Fxq "$other" /etc/passwd || { echo "Unrelated account changed"; exit 1; }
+    login=$(grep "^developer:" /etc/passwd | cut -d: -f7)
+    test "$login" -ef "$(command -v zsh)" || { echo "Wrong login shell: $login"; exit 1; }
     test "$(grep -cx defaultAgent=pnpm .nirc)" = 1
   done
   sudo -Hu developer zsh -lic "

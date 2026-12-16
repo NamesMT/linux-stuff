@@ -21,7 +21,7 @@ bash -s -- "$(cat "$tmp/custom")" <<'FSH_INSTALL'
 FSH_INSTALL""")
         elif part == "completions":
             hook = (root / "scripts/completions.zsh").read_text()
-            code.append("""if ! grep -q '^_linux_stuff_completions()' "$HOME/.zshrc"; then
+            code.append("""if ! grep -Fxq 'add-zle-hook-widget line-init _linux_stuff_completions' "$HOME/.zshrc"; then
   cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
 """ + hook + """ZSH_HOOK
 fi""")

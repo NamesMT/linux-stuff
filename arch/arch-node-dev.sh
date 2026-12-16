@@ -87,24 +87,28 @@ install_fsh() {
 install_fsh "${1:-}" </dev/null
 FSH_INSTALL
 
-if ! grep -q '^_linux_stuff_completions()' "$HOME/.zshrc"; then
+if ! grep -Fxq 'add-zle-hook-widget line-init _linux_stuff_completions' "$HOME/.zshrc"; then
   cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
 
-# zsh-autocomplete may defer compinit until the first prompt.
+# zsh-autocomplete can rebuild _comps after precmd. Register at ZLE startup
+# after its deferred compinit and restore only missing mappings on later lines.
 _linux_stuff_completions() {
-  (( $+functions[compdef] )) || return 0
+  emulate -L zsh
+  (( ${+_comps} )) || return 0
   local dir="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-completions/src"
+  local tool
   [[ -d $dir ]] || return 0
   (( ${fpath[(Ie)$dir]} )) || fpath=("$dir" $fpath)
-  local tool
   for tool in node yarn; do
-    if [[ -r $dir/_$tool ]]; then
+    if [[ -z ${_comps[$tool]-} && -r $dir/_$tool ]]; then
       autoload -Uz "_$tool"
-      compdef "_$tool" "$tool"
+      _comps[$tool]="_$tool"
     fi
   done
-  add-zsh-hook -d precmd _linux_stuff_completions
+  return 0
 }
+autoload -Uz add-zle-hook-widget
+add-zle-hook-widget line-init _linux_stuff_completions
 autoload -Uz add-zsh-hook
 add-zsh-hook precmd _linux_stuff_completions
 ZSH_HOOK

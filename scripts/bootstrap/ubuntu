@@ -1,2 +1,2 @@
 admin apt-get update
-admin apt-get install -y zip unzip jq sudo git less zsh curl wget
+admin apt-get install -y libatomic1 zip unzip jq sudo git less zsh curl wget
