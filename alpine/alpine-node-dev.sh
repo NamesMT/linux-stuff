@@ -52,13 +52,15 @@ eval "$(fnm env --shell=bash)"
 # Install pnpm as a standalone binary, outside Node's bin directory.
 # Corepack's pnpm shim is written into the *active* Node's bin, so switching fnm
 # versions made pnpm disappear; this binary does not depend on Node at all.
-curl -fsSL https://get.pnpm.io/install.sh | bash -
+# The installer edits .zshrc, which this Bash process won't read.
+export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+(set -o pipefail; curl -fsSL https://get.pnpm.io/install.sh | bash -) || exit 1
+export PATH="$PNPM_HOME/bin:$PATH"
+test -x "$PNPM_HOME/bin/pnpm"
 
 # Install ni
-pnpm i -g @antfu/ni && \
-  touch ~/.nirc && \
-  echo 'defaultAgent=pnpm' | tee -a ~/.nirc && \
-  echo 'globalAgent=pnpm' | tee -a ~/.nirc
+pnpm i -g @antfu/ni
+printf '%s\n' 'defaultAgent=pnpm' 'globalAgent=pnpm' >> "$HOME/.nirc"
 
 # Adding a simple command to change git remote connection from/to ssh/https
 curl -fsSL \
