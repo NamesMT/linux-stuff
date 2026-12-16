@@ -1,0 +1,6 @@
+# Verify a new shell without inheriting this installer's tool paths.
+env -u FNM_MULTISHELL_PATH -u PNPM_HOME PATH=/usr/local/bin:/usr/bin:/bin \
+  zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version'
+user=$(id -un)
+admin usermod -s "$SHELL" "$user"
+echo "Installation complete. Open a new Zsh login shell."

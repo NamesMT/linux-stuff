@@ -2,8 +2,8 @@
 
 set -euo pipefail
 
-if [ -z "${NEW_USER:-}" ]; then
-  echo "Error: \$NEW_USER is not set" >&2
+if [[ ! ${NEW_USER:-} =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+  echo "Error: \$NEW_USER is missing or invalid" >&2
   exit 1
 fi
 
@@ -16,24 +16,37 @@ pacman-key --init
 pacman-key --populate archlinux
 pacman -Syu archlinux-keyring sudo --noconfirm
 
-# Create user (no-op if it already exists)
-if id "$NEW_USER" >/dev/null 2>&1; then
-  echo "User '$NEW_USER' already exists, skipping creation"
-else
+if ! id -u "$NEW_USER" >/dev/null 2>&1; then
   useradd -m -G wheel -s /bin/bash "$NEW_USER"
+else
+  usermod -aG wheel "$NEW_USER"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+echo '%wheel ALL=(ALL:ALL) ALL' > "$tmp/wheel"
+visudo -cf "$tmp/wheel"
+install -Dm440 "$tmp/wheel" /etc/sudoers.d/90-linux-stuff-wheel
+visudo -c
+if [[ $(passwd -S "$NEW_USER" | awk '{print $2}') != P ]]; then
+  echo "Set a password for sudo with: passwd $NEW_USER"
+  if [[ -t 2 ]]; then passwd "$NEW_USER" </dev/tty; fi
 fi
 
-# Allow members of the `wheel` group to use sudo
-sed -i 's/# %wheel ALL=(ALL:ALL)/%wheel ALL=(ALL:ALL)/g' /etc/sudoers
-
-# WSL goodie: set the new user as the default user
-if [ -f /etc/wsl.conf ]; then
-  if ! grep -q '^\[user\]' /etc/wsl.conf; then
-    echo '[user]' >> /etc/wsl.conf
-  fi
-  if ! grep -q "^default=$NEW_USER" /etc/wsl.conf; then
-    echo "default=$NEW_USER" >> /etc/wsl.conf
-  fi
+update_wsl() {
+  awk -v name="$NEW_USER" '
+    { sub(/\r$/, "") }
+    /^[[:space:]]*\[/ {
+      user = ($0 ~ /^[[:space:]]*\[user\][[:space:]]*([#;].*)?$/)
+      if (user && !seen++) { print; print "default=" name; next }
+    }
+    user && /^[[:space:]]*default[[:space:]]*=/ { next }
+    { print }
+    END { if (!seen) print "[user]\ndefault=" name }
+  ' "$1"
+}
+if [[ -f /etc/wsl.conf ]] || grep -qi microsoft /proc/sys/kernel/osrelease; then
+  touch /etc/wsl.conf
+  update_wsl /etc/wsl.conf > "$tmp/wsl.conf"
+  cat "$tmp/wsl.conf" > /etc/wsl.conf
 fi
-
-echo "Please run \"su - $NEW_USER\" to ensure you are logged in as the newly created user"
+echo "Log in with su - $NEW_USER"

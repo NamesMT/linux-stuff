@@ -6,7 +6,7 @@
 # (when zsh-autocomplete is installed), autosuggestions, and no glitching while typing.
 #
 # Usage:
-#   tests/run.sh                                  # default dev images, if built locally
+#   tests/run.sh                                  # default dev images, must be local
 #   tests/run.sh namesmt/linux-stuff:arch-node-dev
 set -uo pipefail
 
@@ -20,7 +20,8 @@ fi
 status=0
 for image in "${images[@]}"; do
   if ! docker image inspect "$image" >/dev/null 2>&1; then
-    echo "SKIP  $image (not present locally)"
+    status=1
+    echo "FAIL  $image (not present locally)"
     continue
   fi
 
@@ -57,6 +58,8 @@ check('Up arrow recalls history', hi.get('recalled'), repr(hi.get('buffer', ''))
 t = scen.get('tab_complete', {})
 check('Tab completion works', t.get('completed'), repr(t.get('buffer', ''))[:60])
 
+check('Node and Yarn completions registered', t.get('tools') == '_node _yarn', str(t.get('tools')))
+
 ty = scen.get('typing', {})
 check('typing is not glitched', ty.get('intact'), repr(ty.get('buffer', ''))[:60])
 check('no errors while typing', not ty.get('errors'), ', '.join(ty.get('errors', [])))
@@ -66,7 +69,7 @@ check('autosuggestions work', a.get('suggested'), repr(a.get('postdisplay', ''))
 
 ta = scen.get('typeahead', {})
 if 'skipped' in ta:
-    print('  SKIP  type-ahead (%s)' % ta['skipped'])
+    check('zsh-autocomplete installed', False, ta['skipped'])
 else:
     check('type-ahead renders (no history to fake it)', ta.get('candidates'), str(ta.get('candidates')))
     # Versions predating the zasync rewrite have no such function, so absence is fine;
@@ -100,3 +103,4 @@ if [ "$status" -ne 0 ]; then
   exit 1
 fi
 echo "OK"
+

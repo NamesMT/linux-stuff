@@ -1,0 +1,7 @@
+export FNM_DIR="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}"
+export PATH="$FNM_DIR:$PATH"
+if ! command -v fnm >/dev/null; then
+  curl -fsSL https://fnm.vercel.app/install -o "$tmp/fnm.sh"
+  bash "$tmp/fnm.sh" --install-dir "$FNM_DIR" --skip-shell
+fi
+append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"

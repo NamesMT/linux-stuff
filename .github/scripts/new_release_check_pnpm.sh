@@ -1,47 +1,36 @@
-#!/bin/bash
-set -eu
-
-# Check if the version is already tagged, if not, tag it and push to trigger CI
-check_version() {
-  TAG_NAME=pnpm$(echo $1 | cut -dv -f2)
-  # CHECK IF WE ALREADY BUILD THE TAG
-  if [ $(git tag -l "$TAG_NAME") ]; then
-    echo "Version exists: $1"
-  else
-    echo "Found a new version: $1. Tagging this repository to trigger rebuild"
-    git tag $TAG_NAME
-    git push origin $TAG_NAME
-    # Tags pushed with the default GITHUB_TOKEN don't trigger `push` workflows,
-    # so dispatch the image builds explicitly on the new tag.
-    gh workflow run build_image_alpine_pnpm.yml --ref "$TAG_NAME"
-    gh workflow run build_image_arch_pnpm.yml --ref "$TAG_NAME"
+#!/usr/bin/env bash
+set -euo pipefail
+# Read the complete npm version list. Restrict repairs to the new layout era.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL --retry 3 https://registry.npmjs.org/pnpm -o "$tmp/registry"
+jq -er '.versions | keys[] | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$tmp/registry" |
+  sort -V | awk -F. '$1>12 || ($1==12 && $2>=29)' > "$tmp/releases"
+test -s "$tmp/releases"
+repo=${GITHUB_REPOSITORY,,}
+url="https://hub.docker.com/v2/repositories/$repo/tags?page_size=100"
+while [[ -n $url ]]; do
+  curl -fsSL --retry 3 "$url" -o "$tmp/page"
+  jq -r '.results[].name' "$tmp/page" >> "$tmp/tags"
+  url=$(jq -r '.next // empty' "$tmp/page")
+done
+# Newest first. A partial dispatch or failed build remains eligible tomorrow.
+count=0
+while read -r version; do
+  tag="pnpm$version"
+  if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+    git tag "$tag"
+    git push origin "refs/tags/$tag"
   fi
-}
-
-# REPOSITORY TO CHECK FOR NEW TAG
-REPO_OWNER="pnpm"
-REPO_NAME="pnpm"
-
-# GET THE THREE LATEST RELEASES OF THE REPO (in case the repo decides to release more than one version in a day :D)
-# Authenticate via GH_TOKEN when available to avoid the 60/hr unauthenticated API rate limit
-# (unauthenticated requests from shared CI IPs intermittently return 403).
-RELEASES_URL="https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases?per_page=3"
-if [ -n "${GH_TOKEN:-}" ]; then
-  RELEASES=$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "$RELEASES_URL")
-else
-  RELEASES=$(curl -fsSL "$RELEASES_URL")
-fi
-
-# GET THE TAG NAME AS WE USE IT FOR OUR OWN TAGS
-# Oldest first, so the newest version is built last and owns the floating image tags
-echo $RELEASES | jq -c 'reverse | .[]' |
-  while IFS=$"\n" read -r VAR; do
-    VERSION=$(echo "$VAR" | jq -r '.tag_name')
-    # ONLY PROCESS SEMVER TAGS LIKE v11.22.0:
-    # SKIP RC/ALPHA/BETA SUFFIXES (v11.0.0-rc.1) AND SUBPACKAGE TAGS (@pnpm/foo@1.0.0)
-    if [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-      check_version "$VERSION"
-    else
-      echo "Skipping non-release tag: $VERSION"
-    fi
+  missing=false
+  for distro in arch alpine; do
+    for variant in node node-dev node-aws node-aws-dev; do
+      grep -Fxq "$distro-${variant}_$tag" "$tmp/tags" || missing=true
+    done
   done
+  if [[ $missing == true ]]; then
+    gh workflow run images.yml --ref main -f release="$version"
+    count=$((count+1))
+    if (( count >= 3 )); then break; fi
+  fi
+done < <(tac "$tmp/releases")

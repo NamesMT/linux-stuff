@@ -1,51 +1,37 @@
-#!/bin/bash
-
-set -euo pipefail
-
-## What's this?
-## Script to set up docker in a fresh alpine instance :D
-
-# Install deps
-apk add openrc docker docker-compose
-
-# mount cgroup
-grep -qxF 'cgroup /sys/fs/cgroup cgroup defaults 0 0' /etc/fstab \
-  || echo 'cgroup /sys/fs/cgroup cgroup defaults 0 0' >> /etc/fstab
-
-# get start script for docker
-wget -q \
-  https://gist.githubusercontent.com/NamesMT/0708cc223a3db878df0477159115a49b/raw/17f45c7f23d3ecd8125963d5171f046979cb8f28/alpine.docker.service.sh \
-  -O "$HOME/alpine.docker.service.sh"
-
-# configure start docker on standard shell login
-echo "source $HOME/alpine.docker.service.sh" >> "$HOME/.profile"
-
-# configure start docker for .zsh if .zshrc exists
-if [ -e "$HOME/.zshrc" ]; then
-  echo "source $HOME/alpine.docker.service.sh" >> "$HOME/.zshrc"
+#!/bin/sh
+set -eu
+apk add --no-cache openrc docker docker-cli-compose
+# Remove only lines inserted by older versions of this installer.
+for rc in "$HOME/.profile" "$HOME/.zshrc"; do
+  [ -f "$rc" ] || continue
+  sed -i '\|^source .*/alpine\.docker\.service\.sh$|d;\|^source .*/alpine\.cgroup\.systemd\.sh$|d' "$rc"
+done
+if [ -e /run/openrc/softlevel ]; then
+  rc-update add docker default
+  rc-service docker start
+elif grep -qi microsoft /proc/sys/kernel/osrelease; then
+  cat > "$HOME/alpine.docker.service.sh" <<'SERVICE'
+#!/bin/sh
+set -eu
+case ${1:-start} in
+  start)
+    if ! docker info >/dev/null 2>&1; then
+      start-stop-daemon --start --background --exec /usr/bin/dockerd \
+        --stdout /var/log/dockerd.log --stderr /var/log/dockerd.log
+    fi ;;
+  stop) start-stop-daemon --stop --exec /usr/bin/dockerd ;;
+  *) echo "Usage: $0 start|stop" >&2; exit 2 ;;
+esac
+SERVICE
+  sh "$HOME/alpine.docker.service.sh" start
+  echo 'After WSL restarts, run sh ~/alpine.docker.service.sh start as root.'
+else
+  echo 'Start Docker with your init system.' >&2
+  exit 1
 fi
-
-# start docker and verify its status
-source "$HOME/alpine.docker.service.sh"
+for i in $(seq 1 30); do
+  if docker info >/dev/null 2>&1; then break; fi
+  sleep 1
+done
 docker info
-docker-compose version
-
-# cgroup systemd
-cat << EOT > "$HOME/alpine.cgroup.systemd.sh"
-if [ ! -d /sys/fs/cgroup/systemd ]; then
-  sudo mkdir /sys/fs/cgroup/systemd
-  echo "creating cgroup systemd folder..."
-fi
-if ! grep -qs '/sys/fs/cgroup/systemd' /proc/mounts; then
-  sudo mount -n -t cgroup -o none,name=systemd cgroup /sys/fs/cgroup/systemd
-  echo "mounting cgroup systemd folder..."
-fi
-EOT
-
-# configure start cgroup systemd
-echo "source $HOME/alpine.cgroup.systemd.sh" >> "$HOME/.profile"
-if [ -e "$HOME/.zshrc" ]; then
-  echo "source $HOME/alpine.cgroup.systemd.sh" >> "$HOME/.zshrc"
-fi
-# start cgroup systemd
-source "$HOME/alpine.cgroup.systemd.sh"
+docker compose version

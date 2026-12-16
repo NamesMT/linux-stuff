@@ -33,6 +33,7 @@ source /root/.zshrc
 print -r -- "__LINUX_STUFF_READY__"
 _probe_dump() {
   {
+    print -r -- "TOOLS<<${_comps[node]-} ${_comps[yarn]-}>>"
     print -r -- "BUFFER<<${BUFFER}>>"
     print -r -- "POST<<${POSTDISPLAY}>>"
     print -r -- "ZASYNC<<${functions[zasync]:-MISSING}>>"
@@ -70,7 +71,7 @@ def errors_in(text: str) -> list[str]:
 
 def parse_probe(text: str) -> dict:
     out = {}
-    for key in ('BUFFER', 'POST', 'ZASYNC', 'RH'):
+    for key in ('BUFFER', 'TOOLS', 'POST', 'ZASYNC', 'RH'):
         match = re.search(rf'{key}<<(.*?)>>', text, re.S)
         if match:
             out[key] = match.group(1)
@@ -80,7 +81,7 @@ def parse_probe(text: str) -> dict:
 def image_zshrc(image: str) -> str:
     proc = subprocess.run(
         ['docker', 'run', '--rm', image, 'cat', '/root/.zshrc'],
-        capture_output=True, text=True,
+        capture_output=True, text=True, check=True,
     )
     return proc.stdout
 
@@ -229,7 +230,7 @@ def scenario_tab_complete(image: str) -> dict:
     state = session.dump()
     session.close()
     buffer = state.get('BUFFER', '').strip()
-    return {'buffer': buffer, 'completed': buffer.endswith('checkout')}
+    return {'buffer': buffer, 'completed': buffer.endswith('checkout'), 'tools': state.get('TOOLS')}
 
 
 def scenario_typing(image: str) -> dict:
@@ -297,15 +298,20 @@ def scenario_pnpm(image: str) -> dict:
     def sh(script: str) -> str:
         proc = subprocess.run(
             ["docker", "run", "--rm", "--entrypoint", "sh", image, "-c", script],
-            capture_output=True, text=True,
+            capture_output=True, text=True, check=True,
         )
         return (proc.stdout + proc.stderr).strip()
 
     login = sh('zsh -lc "pnpm --version" 2>&1')
     # No node on PATH at all: the binary must stand on its own.
-    no_node = sh('env -i PATH=/usr/local/bin:/usr/bin:/bin "'
-                 '$(dirname "$(command -v pnpm || echo /root/.local/share/pnpm/bin/pnpm)")/pnpm"'
-                 ' --version 2>&1')
+    no_node = sh('''
+        set -eu
+        binary=$(command -v pnpm)
+        empty=$(mktemp -d)
+        export PATH="$empty"
+        if command -v node >/dev/null; then exit 1; fi
+        "$binary" --version
+    ''')
     corepack = sh("command -v corepack || echo none")
     return {
         "login_version": login.splitlines()[-1] if login else "",
@@ -357,3 +363,4 @@ def main() -> int:
 
 if __name__ == '__main__':
     sys.exit(main())
+

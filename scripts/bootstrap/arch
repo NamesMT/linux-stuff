@@ -1,0 +1,1 @@
+admin pacman -S --needed --noconfirm zip unzip jq sudo git less zsh curl wget

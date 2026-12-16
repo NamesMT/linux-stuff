@@ -1,22 +1,15 @@
-#!/bin/bash
-
-set -euo pipefail
-
-# sgerrand/alpine-pkg-glibc has no `latest` release; pin an explicit version.
-GLIBC_VERSION="2.35-r1"
-BASE_URL="https://github.com/sgerrand/alpine-pkg-glibc/releases/download/${GLIBC_VERSION}"
-
-# Remove existing glibc packages so the pinned version can be installed cleanly
-echo "Removing existing glibc and glibc-bin..."
-for package in glibc glibc-bin; do
-  if apk info -e "$package"; then
-    echo "$package found, removing..."
-    apk del "$package"
-  fi
+#!/bin/sh
+set -eu
+# Optional, x86_64 only. Trust only a key already installed by the administrator.
+[ "$(uname -m)" = x86_64 ] || { echo 'Requires x86_64' >&2; exit 1; }
+version=2.35-r1
+base="https://github.com/sgerrand/alpine-pkg-glibc/releases/download/$version"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+for pkg in glibc glibc-bin; do
+  file="$pkg-$version.apk"
+  curl -fsSLO "$base/$file"
+  apk verify "$file"
 done
-
-cd /tmp
-curl -fsSLO "${BASE_URL}/glibc-${GLIBC_VERSION}.apk"
-curl -fsSLO "${BASE_URL}/glibc-bin-${GLIBC_VERSION}.apk"
-apk add --no-cache --allow-untrusted --force-overwrite \
-  bash "glibc-${GLIBC_VERSION}.apk" "glibc-bin-${GLIBC_VERSION}.apk"
+apk add --no-cache ./glibc-*.apk

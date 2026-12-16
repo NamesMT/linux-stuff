@@ -22,7 +22,7 @@
     - https://github.com/zsh-users/zsh-autosuggestions
     - https://github.com/zsh-users/zsh-completions
     - https://github.com/z-shell/F-Sy-H
-    - https://github.com/marlonrichert/zsh-autocomplete *(pinned to `b7393e8`)*
+    - https://github.com/marlonrichert/zsh-autocomplete *(pinned to `750cf53`)*
 - These common packages are installed for all:
   - `zip` `unzip` `jq` `sudo` `less` `zsh` `curl` `wget`
   - *alpine-only:* `gcompat` `libstdc++`
@@ -38,24 +38,29 @@ Available on Docker registry:
 docker run -it --rm namesmt/linux-stuff:alpine-node-dev
 
 # For CIs, you should pin the version: 
-docker run -it --rm namesmt/linux-stuff:alpine-node-dev_pnpm10.16.0
+docker run -it --rm namesmt/linux-stuff:alpine-node-dev_pnpm12.29.0
 
 # (For older versions, check `namesmt/images-alpine` image)
 ```
 
 #### Arch:
 
-Available on Docker registry: *(Arch builds mirror the Alpine ones on an `archlinux:latest` base — Node via pacman, pnpm as the same standalone binary, same zsh/oh-my-zsh dev setup, same distro aws-cli v2)*
+Available on Docker registry: *(Arch builds mirror the Alpine ones on an `archlinux:latest` base — Node from the official LTS image, pnpm as the same standalone binary, same zsh/oh-my-zsh dev setup, same distro aws-cli v2)*
 ```sh
 docker run -it --rm namesmt/linux-stuff:arch-node-dev
 
 # For CIs, you should pin the version:
-docker run -it --rm namesmt/linux-stuff:arch-node-dev_pnpm10.16.0
+docker run -it --rm namesmt/linux-stuff:arch-node-dev_pnpm12.29.0
 
 # (For older versions, check `namesmt/images-arch` image)
 ```
 
 ### Available Scripts:
+
+Run the dev installers as your intended login user with Bash and sudo available.
+They change that account’s shell, install system packages, configure Zsh, and install Git helpers under /etc/profile.d.
+Back up custom shell configuration first. Existing Oh My Zsh installations keep their theme and plugin list.
+On a minimal Alpine installation, install Bash, wget and sudo as root before starting.
 
 #### Alpine:
 
@@ -71,7 +76,7 @@ wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/alpine-no
 ##### Install [fnm](https://github.com/Schniz/fnm) - Fast Node Manager, similar to `nvm`
 
 ```sh
-wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-fnm.sh -O- | sh
+wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-fnm.sh -O- | bash
 ```
 
 ##### Install Docker
@@ -79,12 +84,19 @@ wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/i
 ```sh
 wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-docker.sh -O- | sh
 ```
-You can call `sh ~/alpine.docker.service.sh` to start the docker service,  
-And call `sh ~/alpine.docker.service.sh stop` to stop the docker service.
+Run as root. OpenRC starts Docker at boot. Under WSL without OpenRC, use
+`sh ~/alpine.docker.service.sh start` or `stop` as root. The installer leaves cgroup mounts to the host.
+
+##### Bun
+
+Run `sh alpine/scripts/install-bun.sh` from a checkout as root on a fresh Alpine system.
+The installer uses native musl binaries and leaves gcompat installed.
 
 ##### Install [sgerrand/alpine-pkg-glibc](https://github.com/sgerrand/alpine-pkg-glibc)
 
-This package will help you in cases where an app requires glibc and `gcompat` doesn't work, like `Miniconda`, glibc `bun`.
+Optional x86_64 compatibility helper for software requiring glibc. Only run after independently verifying
+the sgerrand signing key and installing it in /etc/apk/keys. The script stops on signature failures or package
+conflicts. It does not remove gcompat or force overwrites.
 ```sh
 wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-glibc.sh -O- | sh
 ```
@@ -108,6 +120,14 @@ export NEW_USER=yourname && curl -fsSL https://raw.githubusercontent.com/NamesMT
 ```
 _Note: please restart the WSL distro if you use WSL after running the init script, this is necessary to apply some WSL-specific setups_
 
+Run initialization as root for a trusted account. It grants wheel sudo access. Set the password with
+`passwd "$NEW_USER"` if running without a terminal.
+
+##### Android Studio prerequisites
+
+Run `bash arch/arch-android-studio-libs.sh` from a checkout for the desktop libraries, fonts, Java and Vulkan packages.
+Install Android Studio and configure emulator acceleration separately.
+
 ##### `arch-node-dev` dev environment setup:
 
 Run `arch-node-dev` script: *([`fnm`](https://github.com/Schniz/fnm) included to manage node version)*
@@ -117,34 +137,44 @@ curl -fsSL https://raw.githubusercontent.com/NamesMT/linux-stuff/main/arch/arch-
 
 ---
 
-### Build:
+## Build and test
 
-```sh
-export imageName=namesmt/linux-stuff
-export imageTag= # node | node-dev | node-aws ...
-docker build -f "${imageTag}.Dockerfile" -t "${imageName}:${imageTag}" "."
-docker push "${imageName}:${imageTag}"
+Install Docker with Buildx and fetch the release tags. Run these commands at the repository root.
+Use an amd64 machine for Arch. Alpine also supports arm64.
+
+```bash
+git fetch --tags
+export DISTRO=alpine   # or arch
+export PNPM_VERSION=$(git tag --sort=-v:refname --list 'pnpm*' |
+  awk '/^pnpm[0-9]+\.[0-9]+\.[0-9]+$/ && substr($0,5)+0 >= 12 { print substr($0,5); exit }')
+test -n "$PNPM_VERSION" && docker buildx bake --load && bash tests/images.sh
 ```
 
-#### Alpine:
+Each distribution has four build targets. The dev and AWS variants inherit the same
+tested Node LTS and pnpm version. To build just one target, run
+`docker buildx bake --load alpine-node-dev` with the variables above.
 
-Automated by `.github/workflows/build_image_alpine_pnpm.yml` (multi-arch `linux/amd64` + `linux/arm64`), triggered on `pnpm*` git tags, on `main` pushes touching `alpine/**` or `scripts/**`, and `workflow_dispatch`. Pushes `namesmt/linux-stuff:alpine-*` (and legacy `namesmt/images-alpine:*`).
+### Releases
 
-#### Arch:
+- `.github/workflows/images.yml` tests both distributions on native runners. Arch uses amd64. Alpine uses amd64 and arm64.
+- Successful builds of the newest release refresh the floating tags and legacy mirrors.
+  Release builds also fill missing `<distro>-<variant>_pnpm<version>` tags. Existing pins are preserved.
+- The daily job checks stable npm releases starting at 12.29.0 and requests up to three incomplete releases per run.
+  To retry one, dispatch **Build and verify Node images** on main with an existing tagged version such as `12.29.0`.
+  Leave the input blank to rebuild only floating tags.
+- Temporary `ci-*` tags stage the tested architecture images. Exclude them from deployment automation.
+  Apply a Docker Hub retention rule to these tags if storage is limited.
+- The scheduled check looks for missing pins. It cannot repair an already published tag with incorrect contents.
+  Verify historical images with `docker run --rm IMAGE pnpm --version` and prefer a verified digest for deployments.
 
-Automated by `.github/workflows/build_image_arch_pnpm.yml` (`linux/amd64` only — Arch Linux officially ships x86_64, and `archlinux:latest` has no arm64 manifest), triggered on the same `pnpm*` git tags, on `main` pushes touching `arch/**` or `scripts/**`, and `workflow_dispatch`. Pushes `namesmt/linux-stuff:arch-*` (and legacy `namesmt/images-arch:*`). Manual build (each stage builds on the previously-pushed image):
+### Development
 
-```sh
-export imageName=namesmt/linux-stuff
-export imageTag=arch-node     # arch-node | arch-node-dev | arch-node-aws | arch-node-aws-dev
-docker build -f "arch/${imageTag}.Dockerfile" -t "${imageName}:${imageTag}" .
-docker push "${imageName}:${imageTag}"
-```
+Host installers are generated from `scripts/bootstrap/` with the Git remote helper and the Zsh completion hook included.
+Run `python3 scripts/render.py` after editing those sources and commit the generated scripts.
+See [the testing guide](tests/README.md) for offline and container tests.
 
-## Roadmap
-
-- [x] Github Actions to automate build
 
 ## Credits:
 
 - [theidledeveloper/aws-cli-alpine](https://github.com/theidledeveloper/aws-cli-alpine): most of starting points
+

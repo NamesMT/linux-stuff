@@ -1,15 +1,18 @@
+# syntax=docker/dockerfile:1
 ARG ARCH_VERSION=latest
 
-FROM archlinux:${ARCH_VERSION}
+FROM node:lts-bookworm-slim AS lts
+FROM archlinux:${ARCH_VERSION} AS node
 LABEL maintainer="dangquoctrung123@gmail.com"
-ARG PNPM_VERSION=latest
 
 ## Install basic packages
-# Arch has no official `node:` base image, so install Node's toolchain from pacman.
-# Unlike Alpine (glibc is native to Arch), no gcompat/libstdc++ shims are needed.
-# No `corepack` package: pnpm comes from its standalone binary below.
-RUN pacman -Syu --noconfirm \
-  nodejs npm \
+# Use the same LTS channel as Alpine without installing a second Node via pacman.
+COPY --from=lts /usr/local/bin/node /usr/local/bin/node
+COPY --from=lts /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+COPY --from=lts /usr/local/include/node /usr/local/include/node
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
+    ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked pacman -Syu --needed --noconfirm gcc-libs \
   zip unzip jq sudo less zsh curl wget
 
 # Set zsh as the default shell
@@ -29,20 +32,50 @@ ENV PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH"
 # profile.d file is the one place sourced (and surviving) in every shell mode.
 RUN printf 'export PNPM_HOME="$PNPM_HOME"\ncase ":$PATH:" in\n  ":$PNPM_HOME/bin:"*) ;;\n  *) export PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH" ;;\nesac\n' \
   > /etc/profile.d/pnpm.sh
-# Cache-buster: re-run the install when a new pnpm version is published.
-# Uses the npm registry (not rate-limited) instead of the unauthenticated GitHub API.
-ADD "https://registry.npmjs.org/-/package/pnpm/dist-tags" latest_pnpm
-# PATH is exported inline: the installer writes to $PNPM_HOME/bin, and this shell
-# started before that directory existed, so pnpm would not resolve otherwise.
-RUN curl -fsSL https://get.pnpm.io/install.sh | PNPM_VERSION="$PNPM_VERSION" sh - \
-  && export PATH="$PNPM_HOME/bin:$PATH" \
-  && test -x "$PNPM_HOME/bin/pnpm" \
-  && pnpm --version
-# `export PATH` in every RUN that needs pnpm: the zsh SHELL layer below resets PATH
-# from /etc/passwd at build time, so a bare `RUN pnpm ...` would not resolve it.
-RUN export PATH="$PNPM_HOME/bin:$PATH" \
-  && pnpm i -g @antfu/ni && \
-  touch ~/.nirc && \
-  echo 'defaultAgent=pnpm' >> ~/.nirc && \
-  echo 'globalAgent=pnpm' >> ~/.nirc
-##
+ARG PNPM_VERSION
+RUN curl -fsSL https://get.pnpm.io/install.sh -o /tmp/install-pnpm.sh && \
+    PNPM_VERSION="$PNPM_VERSION" sh /tmp/install-pnpm.sh && \
+    rm /tmp/install-pnpm.sh && export PATH="$PNPM_HOME/bin:$PATH" && \
+    test -x "$PNPM_HOME/bin/pnpm" && \
+    test "$(pnpm --version)" = "$PNPM_VERSION" && \
+    pnpm i -g @antfu/ni && \
+    printf '%s\n' defaultAgent=pnpm globalAgent=pnpm > ~/.nirc
+
+FROM node AS node-dev
+## +dev: enhancements for development :D
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked pacman -Syu --needed --noconfirm git
+
+# Adding a simple command to change git remote connection from/to ssh/https.
+# The expressions live in scripts/git-remote-changer.sh, shared with the host bootstraps.
+RUN --mount=type=bind,source=scripts/git-remote-changer.sh,target=/tmp/remote.sh sh /tmp/remote.sh
+
+# curl + guard: a failed fetch must fail the build, not silently ship an image with no zsh config.
+RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
+    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh && \
+  sh -c "$(cat /tmp/zsh-in-docker.sh)" -- \
+  -x \
+  -t https://github.com/spaceship-prompt/spaceship-prompt \
+  -a 'SPACESHIP_USER_SHOW=false' \
+  -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
+  -p command-not-found \
+  -p git \
+  -p z \
+  -p https://github.com/zsh-users/zsh-autosuggestions \
+  -p https://github.com/zsh-users/zsh-completions \
+  -p https://github.com/z-shell/F-Sy-H \
+  -p zsh-autocomplete && \
+  test -f "$HOME/.zshrc" && rm /tmp/zsh-in-docker.sh
+
+# Pinned — rationale in AGENTS.md (a floating clone makes image builds non-reproducible).
+RUN plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" && \
+    git init -q "$plugin" && git -C "$plugin" remote add origin https://github.com/marlonrichert/zsh-autocomplete.git && \
+    git -C "$plugin" fetch -q --depth=1 origin 750cf53b56a2484ae2a3ab8892098d29b2755174 && \
+    git -C "$plugin" checkout -q FETCH_HEAD
+
+RUN --mount=type=bind,source=scripts/completions.zsh,target=/tmp/completions.zsh cat /tmp/completions.zsh >> "$HOME/.zshrc"
+
+FROM node AS node-aws
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked pacman -Syu --needed --noconfirm aws-cli-v2 mandoc
+
+FROM node-dev AS node-aws-dev
+RUN --mount=type=cache,target=/var/cache/pacman/pkg,sharing=locked pacman -Syu --needed --noconfirm aws-cli-v2 mandoc

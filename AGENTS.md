@@ -9,7 +9,7 @@ There is no package.json or build system — the Dockerfiles and shell scripts a
 Each distro has four variants: `{alpine,arch}-node` (Node LTS + pnpm + `@antfu/ni`), `-node-dev`
 (adds git, less, zsh + Oh My Zsh with the spaceship theme) and the two `-node-aws`/`-node-aws-dev`
 variants that add the distro's aws-cli v2. Every build also pushes a suffixed tag for CI pinning:
-`<image>:<variant>_pnpm<version>` (e.g. `namesmt/linux-stuff:alpine-node-dev_pnpm11.22.0`); the
+`<image>:<variant>_pnpm<version>` (e.g. `namesmt/linux-stuff:alpine-node-dev_pnpm12.29.0`); the
 suffix is the `pnpm*` git tag the build read.
 
 ## Docs
@@ -30,43 +30,23 @@ Where knowledge lives, and when to reach for each:
 [`README.md`](./README.md) is the only doc tier here: the user-facing tag list, `docker run` examples
 and the host bootstrap one-liners.
 
-## Commands
+## Commands and structure
 
-```sh
-# Alpine (multi-arch buildx, amd64 + arm64)
-docker build -f alpine/alpine-node.Dockerfile -t namesmt/linux-stuff:alpine-node .
-docker push namesmt/linux-stuff:alpine-node
-
-# Arch (amd64 only; each stage builds FROM the previously pushed image)
-docker build -f arch/arch-node.Dockerfile -t namesmt/linux-stuff:arch-node .
-docker push namesmt/linux-stuff:arch-node
-
-# The CI-pinned form is the suffixed tag, not the plain one:
-docker push namesmt/linux-stuff:alpine-node-dev_pnpm11.22.0
-
-# Force a rebuild of a stage when a new pnpm is published (default build-arg is `latest`)
-docker build --build-arg PNPM_VERSION=11.22.0 -f alpine/alpine-node.Dockerfile .
-
-# Interactive zsh smoke tests against a built image (pty-driven; needs docker + python3)
-tests/run.sh namesmt/linux-stuff:alpine-node-dev
-```
-
-## Structure
-
-- `alpine/` — the four Alpine Dockerfiles, `alpine-node-dev.sh` (host bootstrap) and `scripts/` (`install-fnm.sh`, `install-docker.sh`, `install-glibc.sh`, `install-bun.sh`).
-- `scripts/` — `git-remote-changer.sh`, the `git-ssh` / `git-https` aliases, shared by every dev image and host bootstrap.
-- `arch/` — the four Arch Dockerfiles, `arch-init.sh` (new-install setup: keyring, packages, user, WSL default user) and `arch-node-dev.sh` (host bootstrap).
-- `ubuntu/` — `ubuntu-node-dev.sh` host bootstrap only; there is no Ubuntu image.
-- `tests/` — `run.sh` + `drive.py`: pty-driven interactive zsh smoke tests for a built image (see `tests/README.md`).
-- `.github/workflows/` — `build_image_alpine_pnpm.yml` and `build_image_arch_pnpm.yml` (on `pnpm*` tags, on `main` pushes touching their own distro dir plus `scripts/`, or manual dispatch), `check_new_release_pnpm.yml` (daily cron).
-- `.github/scripts/new_release_check_pnpm.sh` — tags `pnpm<version>` and pushes it, which is what triggers the two build workflows.
+- Each distribution has one multi-stage Dockerfile. Use the Buildx Bake commands in README.md.
+  Keep all variants in the same build graph to prevent floating parents leaking into versioned images.
+- Edit shared host fragments in scripts/bootstrap/ and run `python3 scripts/render.py`.
+  The public scripts must still work when streamed to Bash. Keep their package setup distro-specific.
+- Keep the autocomplete pin in scripts/bootstrap/zsh and both Dockerfiles aligned.
+  scripts/completions.zsh restores Node and Yarn registration after deferred compinit.
+- arch/arch-init.sh manages users and WSL configuration. arch/arch-android-studio-libs.sh installs optional desktop packages.
+  alpine/scripts/ contains the fnm, Docker, glibc and Bun helpers.
+- Run `python3 tests/regression.py` and the container checks in tests/README.md.
+- .github/workflows/images.yml handles testing and promotion. The daily release checker requests missing pins.
 
 ## Conventions
 
-- Conventional commits (`feat:`, `fix:`, `chore:`, …); scope by area (`alpine`, `arch`, `zsh`, `ci`).
-- One Dockerfile per stage, `FROM namesmt/linux-stuff:<previous-stage>` — stages are chained, never self-contained.
-- Keep the `dev` and `aws` overlays as thin layers on the corresponding base; a change to shared basics belongs in the base image.
-- Keep the host bootstrap scripts (`*.sh`) behaviourally aligned with their Dockerfile, since they install the same environment for WSL/bare metal.
+- Conventional commits (`feat:`, `fix:`, `chore:`, …). Scope by area.
+- Keep the host bootstrap and image environments aligned. Hosts additionally use fnm.
 
 ## How to work here
 
@@ -113,16 +93,10 @@ tests/run.sh namesmt/linux-stuff:alpine-node-dev
   - `12.x`: x64 + arm64, installed to `$PNPM_HOME/bin/`.
   - `11.x`: x64 works; **arm64 aborts** (every v11 arm64-musl build segfaults upstream, pnpm#10443) — a `pnpm11*` tag fails the Alpine arm64 build.
   - `10.x`: installs and runs on both, but to the v10 layout `$PNPM_HOME/pnpm`, **not** `$PNPM_HOME/bin/pnpm`, so the `test -x` guard fails. Use 12.x or newer.
-- `ADD https://registry.npmjs.org/-/package/pnpm/dist-tags latest_pnpm` is the cache-buster that re-runs the pnpm install on a new release — it deliberately uses the npm registry instead of the rate-limited GitHub API.
-- `new_release_check_pnpm.sh` only accepts plain `vX.Y.Z` tags (skips rc/alpha/beta and `@pnpm/foo@…` subpackage tags); a manual dispatch has no tag to read and falls back to `git tag --sort=-v:refname | head -1`.
-- `install-bun.sh` pins glibc `2.34-r0` (with its own removal of `gcompat`/`glibc`/`glibc-bin`) because bun's musl build breaks on the newer glibc; `install-glibc.sh` is the general-purpose installer and pins `2.35-r1`. A real glibc conflicts with the `gcompat` shim, so remove `gcompat` before installing one.
-- The build workflows derive the image name from `GITHUB_REPOSITORY` lowercased, so they push `namesmt/linux-stuff` regardless of the git remote's casing, plus the legacy mirror tags.
-- Both images switch the default shell to zsh by rewriting `/etc/passwd` and set `SHELL=/bin/zsh`; Alpine's base image also clears the `node` image `ENTRYPOINT`.
-- **`ENV PATH` is not enough for pnpm.** At build time the zsh `SHELL` resets PATH from `/etc/passwd`, and at login `/etc/zsh/zprofile` sources `/etc/profile`, which rebuilds PATH again — so anything added only via `ENV` is invisible to `RUN` steps and to `zsh -lc`. The one place sourced in every shell mode is `/etc/profile.d/pnpm.sh`, which the base image writes. A `RUN` that needs pnpm also exports PATH inline.
-- Releasing is automated: pushing a `pnpm*` tag rebuilds every variant and pushes both the plain and suffixed tags. A manual dispatch, or a `main` push touching the paths filter, reads the newest tag for `PNPM_VERSION` and republishes **only** the floating tags — the pinned `<variant>_pnpm<version>` tag is never rewritten once a release tag exists.
-- `zsh-autocomplete` is pinned to `750cf53` for reproducibility — a floating clone would change image contents between builds. History of the pin:
-  - `b7393e8` was pinned because real-time completion rendered nothing under Oh My Zsh (`zasync` autoloaded from a directory, upstream #907). Fixed upstream in #903 / `092c40a` (2026-09-03); #901, #903 and #907 are all closed, and type-ahead works on this pin.
-  - **Known regression accepted with the move:** the newer pin runs its own deferred `compinit`, which registers fewer completions than Oh My Zsh's scan. `_node` and `_yarn` are no longer registered, so `node --opt<TAB>` and `yarn <TAB>` complete nothing. `git`, `npm`, `tar`, `ssh` and `zsh` still complete.
-  - The former `zsh-completions definitions are active` check was **removed**, not fixed: its probe was `node --vers`, and on this pin none of the remaining plugin-only completions (`blkid`, `fallocate`, `swapon`, `swapoff`, `ipvs`, `ipcrm`, `rev`, `rfkill`, `chpasswd`) register on both distros. Every substitute probed passed with `zsh-completions` removed outright, so it would have been a check that cannot fail. Re-add one when upstream restores `_node`.
-  - It is listed after `F-Sy-H` so the highlighter loads first and does not warn about its late-bound widgets.
-- The zsh-in-docker fetch is `curl -fsSL` plus a `test -f "$HOME/.zshrc"` guard. `sh -c "$(wget -qO- …)"` fails silently and ships an image with no zsh config at all.
+- Resolve explicit pnpm versions before a build. The installer updates shell startup files, so export
+  PNPM_HOME and PATH in the running Bash process too. Zsh login shells also need /etc/profile.d/pnpm.sh.
+- Keep published pins immutable. Only the newest stable version may refresh floating tags.
+- zsh-autocomplete is pinned to 750cf53 to retain type-ahead after upstream #907.
+  Deferred compinit can omit _node and _yarn. Verify both registrations and real Tab behavior on a PTY.
+  Load F-Sy-H before zsh-autocomplete to avoid late-bound widget warnings.
+- Run curl separately before executing remote installers. A failed download must abort installation.

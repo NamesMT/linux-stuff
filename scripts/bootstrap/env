@@ -1,0 +1,3 @@
+if ! grep -q 'fnm env ' "$HOME/.zshrc"; then
+  append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
+fi

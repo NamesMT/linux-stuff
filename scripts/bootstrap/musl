@@ -1,0 +1,34 @@
+INSTALL_DIR="$HOME/.local/share/fnm"
+
+# Architecture detection: pick the right fnm binary and the matching musl
+# Node.js distribution arch (Alpine is musl-based, so we use `*-musl` builds
+# from the unofficial-builds mirror).
+case "$(uname -m)" in
+  x86_64|amd64)
+    FNM_ASSET="fnm-linux.zip"
+    FNM_ARCH="x64-musl"
+    ;;
+  aarch64|arm64)
+    FNM_ASSET="fnm-arm64.zip"
+    FNM_ARCH="arm64-musl"
+    ;;
+  *)
+    echo "Unsupported architecture: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+export FNM_NODE_DIST_MIRROR=https://unofficial-builds.nodejs.org/download/release
+export FNM_ARCH
+export PATH="$INSTALL_DIR:$PATH"
+if [[ ! -x $INSTALL_DIR/fnm ]]; then
+  mkdir -p "$INSTALL_DIR"
+  wget -O "$tmp/fnm.zip" "https://github.com/Schniz/fnm/releases/latest/download/$FNM_ASSET"
+  unzip -q "$tmp/fnm.zip" -d "$tmp"
+  binary="$tmp/fnm"
+  [[ -f $binary ]] || binary="$tmp/fnmArchive/fnm"
+  chmod +x "$binary"
+  mv "$binary" "$INSTALL_DIR/fnm"
+fi
+append_once "export FNM_NODE_DIST_MIRROR=$FNM_NODE_DIST_MIRROR" "$HOME/.zshrc"
+append_once "export FNM_ARCH=$FNM_ARCH" "$HOME/.zshrc"
+append_once 'export PATH="$HOME/.local/share/fnm:$PATH"' "$HOME/.zshrc"

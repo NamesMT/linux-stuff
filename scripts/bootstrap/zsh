@@ -1,0 +1,35 @@
+if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
+  curl -fsSL -o "$tmp/zsh-in-docker.sh" \
+    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
+  sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
+    -x \
+    -t https://github.com/spaceship-prompt/spaceship-prompt \
+    -a 'SPACESHIP_USER_SHOW=false' \
+    -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
+    -p command-not-found \
+    -p git \
+    -p z \
+    -p https://github.com/zsh-users/zsh-autosuggestions \
+    -p https://github.com/zsh-users/zsh-completions \
+    -p https://github.com/z-shell/F-Sy-H \
+    -p zsh-autocomplete
+fi
+touch "$HOME/.zshrc"
+if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then
+  append_once 'source "$HOME/.oh-my-zsh/oh-my-zsh.sh"' "$HOME/.zshrc"
+fi
+plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete"
+pin=750cf53b56a2484ae2a3ab8892098d29b2755174
+if [[ ! -d $plugin/.git ]]; then
+  git init -q "$tmp/plugin"
+  git -C "$tmp/plugin" remote add origin https://github.com/marlonrichert/zsh-autocomplete.git
+  mkdir -p "${plugin%/*}"
+  [[ ! -e $plugin ]] || { echo "Inspect existing $plugin" >&2; exit 1; }
+  mv "$tmp/plugin" "$plugin"
+fi
+if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
+  git -C "$plugin" fetch --depth=1 origin "$pin"
+fi
+git -C "$plugin" checkout -q "$pin"
+SHELL=$(command -v zsh)
+export SHELL

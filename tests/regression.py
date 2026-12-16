@@ -1,0 +1,129 @@
+"""Offline regression checks. Run from the repository root."""
+from pathlib import Path
+from subprocess import run
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path.cwd()
+
+
+class Regression(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.env = dict(PATH=f"{self.dir}:/usr/bin:/bin", HOME=tmp.name)
+
+    def stub(self, name, code):
+        path = self.dir / name
+        path.write_text("#!/bin/bash\nset -eu\n" + code)
+        path.chmod(0o755)
+
+    def shell(self, code, success=True, **env):
+        result = run(["bash"], input=code, cwd=self.dir, env={**self.env, **env},
+                     text=True, capture_output=True)
+        self.assertEqual(result.returncode == 0, success, result.stderr + result.stdout)
+        return result.stdout
+
+    def test_missing_image(self):
+        self.stub("docker", "exit 1")
+        self.shell(f'bash "{ROOT}/tests/run.sh" missing', False)
+
+    def test_wsl(self):
+        code = (ROOT / "arch/arch-init.sh").read_text()
+        function = code[code.index("update_wsl()"):code.index("if [[ -f /etc/wsl.conf")]
+        for before, after in [
+            ("[user]\ndefault=old\n[boot]\nsystemd=true\n",
+             "[user]\ndefault=mt\n[boot]\nsystemd=true\n"),
+            ("", "[user]\ndefault=mt\n"),
+            ("[boot]\na=b\n", "[boot]\na=b\n[user]\ndefault=mt\n"),
+        ]:
+            for data in [before, after]:
+                (self.dir / "conf").write_text(data)
+                self.assertEqual(self.shell(function + "update_wsl conf", NEW_USER="mt"), after)
+
+    def test_versions(self):
+        script = f'bash "{ROOT}/.github/scripts/version.sh"'
+        self.env.update(GITHUB_OUTPUT="out", GITHUB_REF_TYPE="branch", RELEASE="")
+        self.shell("git init -q; git -c user.name=test -c user.email=test@example.org commit -qm init --allow-empty")
+        self.shell(script, False)
+        self.shell("git tag pnpm12.9.0; git tag pnpm12.10.0; git tag pnpm13.0.0-rc; git tag v100")
+        self.shell(script)
+        self.assertEqual((self.dir / "out").read_text(), "version=12.10.0\n")
+        for bad in ("12.1.1", "13.0.0-rc", "garbage"):
+            self.shell(script, False, RELEASE=bad)
+
+    def test_musl_environment(self):
+        for machine, arch in [("x86_64", "x64-musl"), ("aarch64", "arm64-musl")]:
+            self.stub("uname", "echo " + machine)
+            self.stub(".local-fnm", "exit 0")
+            dest = self.dir / ".local/share/fnm"
+            dest.mkdir(parents=True, exist_ok=True)
+            (self.dir / ".local-fnm").replace(dest / "fnm")
+            parts = ROOT / "scripts/bootstrap"
+            self.shell((parts/"header").read_text() + (parts/"musl").read_text() +
+                       f'test "$FNM_ARCH" = "{arch}" && test -n "$FNM_NODE_DIST_MIRROR"')
+
+    def test_installer_errors_and_rerun(self):
+        self.stub("fnm", "exit 0")
+        self.stub("curl", """if [[ $FAIL == curl ]]; then exit 22; fi
+cat > "$4" <<'INSTALL'
+mkdir -p "$PNPM_HOME/bin"
+printf '#!/bin/bash\\n[[ $FAIL != pnpm ]]\\n' > "$PNPM_HOME/bin/pnpm"
+chmod +x "$PNPM_HOME/bin/pnpm"
+INSTALL
+""")
+        parts = ROOT / "scripts/bootstrap"
+        code = (parts/"header").read_text() + (parts/"tools").read_text() + "echo done"
+        for failure in ("curl", "pnpm"):
+            self.assertNotIn("done", self.shell(code, False, FAIL=failure))
+        for _ in range(2):
+            self.shell(code, FAIL="")
+        self.assertEqual((self.dir / ".nirc").read_text(), "defaultAgent=pnpm\nglobalAgent=pnpm\n")
+
+    def test_release_retry(self):
+        self.stub("git", "exit 0")  # Already tagged, with missing images.
+        self.stub("gh", 'echo "$@"')
+        self.stub("curl", """case "$4" in
+  *registry*) echo '{"versions":{"12.29.0":{},"12.30.0-beta":{},"10.2.3":{}}}' > "$6" ;;
+  *) echo '{"results":[],"next":null}' > "$6" ;;
+esac""")
+        out = self.shell(f'bash "{ROOT}/.github/scripts/new_release_check_pnpm.sh"',
+                         GITHUB_REPOSITORY="Test/Example")
+        self.assertEqual(out.strip(), "workflow run images.yml --ref main -f release=12.29.0")
+
+    def test_no_node_probe(self):
+        from drive import scenario_pnpm
+        from unittest.mock import patch
+
+        def invoke(cmd, **kwargs):
+            return run(["sh", "-c", cmd[-1]], env=self.env, cwd=self.dir, **kwargs)
+
+        self.stub("node", "echo 1.2.3")
+        self.stub("zsh", "echo 1.2.3")
+        self.stub("pnpm", "exec node")
+        from subprocess import CalledProcessError
+        with patch("drive.subprocess.run", side_effect=invoke):
+            with self.assertRaises(CalledProcessError):
+                scenario_pnpm("mock")
+            self.stub("pnpm", "echo 12.29.0")
+            self.assertEqual(scenario_pnpm("mock")["no_node_version"], "12.29.0")
+
+    def test_promotion(self):
+        self.stub("git", "echo refs/tags/pnpm12.29.0")
+        self.stub("docker", 'echo "$@"')
+        self.stub("curl", 'echo "$STATUS"')
+        self.env.update(GITHUB_REPOSITORY="Test/Example", PIN="true", RUN="test",
+                        PNPM_VERSION="12.29.0")
+        script = f'bash "{ROOT}/.github/scripts/promote.sh"'
+        self.shell(script, False, STATUS="500")
+        self.assertNotIn("test/example:arch-node_pnpm", self.shell(script, STATUS="200"))
+        out = self.shell(script, STATUS="404")
+        self.assertEqual(out.count("_pnpm12.29.0"), 8)
+        self.assertEqual(out.count("-arm64"), 12)
+        old = self.shell(script, STATUS="404", PNPM_VERSION="12.28.0")
+        self.assertEqual(old.count("imagetools"), 8)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
