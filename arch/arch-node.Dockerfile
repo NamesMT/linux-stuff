@@ -74,6 +74,8 @@ RUN plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" && \
     git -C "$plugin" fetch -q --depth=1 origin 750cf53b56a2484ae2a3ab8892098d29b2755174 && \
     git -C "$plugin" checkout -q FETCH_HEAD
 
+RUN --mount=type=bind,source=scripts/bootstrap/zasync,target=/tmp/zasync bash -eu /tmp/zasync
+
 RUN --mount=type=bind,source=scripts/completions.zsh,target=/tmp/completions.zsh cat /tmp/completions.zsh >> "$HOME/.zshrc"
 
 FROM node AS node-aws

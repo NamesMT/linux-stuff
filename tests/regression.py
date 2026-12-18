@@ -25,6 +25,20 @@ class Regression(unittest.TestCase):
         self.assertEqual(result.returncode == 0, success, result.stderr + result.stdout)
         return result.stdout
 
+    def test_zasync_cache(self):
+        script = (ROOT / "scripts/bootstrap/zasync").read_text()
+        cache = self.dir / "cache"
+        dest = cache / "zsh/zasync"
+        self.stub("git", "exit 1")
+        code = "set -eu\n" + script
+        self.shell(code, False, XDG_CACHE_HOME=str(cache))
+        self.assertFalse(dest.exists())
+        self.assertEqual(list(dest.parent.iterdir()), [])
+        dest.mkdir()
+        (dest / "zasync").write_text("local copy")
+        self.shell(code, XDG_CACHE_HOME=str(cache))
+        self.assertEqual((dest / "zasync").read_text(), "local copy")
+
     def test_missing_image(self):
         self.stub("docker", "exit 1")
         self.shell(f'bash "{ROOT}/tests/run.sh" missing', False)
@@ -131,7 +145,7 @@ INSTALL
             self.stub(cmd, "exit 0")
         self.stub("zsh", """if [[ $1 == -lic ]]; then echo "$HOME/.oh-my-zsh/custom" > "$4"; fi""")
         self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"
-elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; fi""")
+elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; echo true > "$2/zasync"; fi""")
         self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
         self.stub("env", """[[ $* == *"zsh -lic"* ]]""")
         self.stub("curl", """if [[ $2 == */index.json ]]; then

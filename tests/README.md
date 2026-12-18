@@ -9,7 +9,7 @@ bash tests/run.sh namesmt/linux-stuff:alpine-node-dev
 bash tests/run.sh                       # both dev images must be local
 ```
 
-Needs `docker` and `python3`. Exits non-zero on any failed check.
+Needs `docker` and `python3`. Interactive sessions run offline to catch startup downloads. Exits non-zero on any failed check.
 
 ## Why a pty
 

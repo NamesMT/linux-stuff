@@ -101,7 +101,7 @@ class Session:
             [
                 # -t is required: without an allocated tty inside the container, zsh
                 # disables ZLE, so widgets, completion and highlighting never run.
-                'docker', 'run', '--rm', '-i', '-t',
+                'docker', 'run', '--rm', '--network=none', '-i', '-t',
                 '-e', 'TERM=xterm-256color',
                 '-e', 'LANG=C.UTF-8',
                 '-e', f'HISTFILE={histfile}',

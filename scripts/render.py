@@ -32,7 +32,7 @@ fi""")
 
 for distro in ("arch", "ubuntu", "alpine"):
     render(f"{distro}/{distro}-node-dev.sh", [
-        "header", distro, "zsh", "fsh", "completions", "musl" if distro == "alpine" else "fnm",
+        "header", distro, "zsh", "zasync", "fsh", "completions", "musl" if distro == "alpine" else "fnm",
         "env", *(["musl-lts"] if distro == "alpine" else []), "tools", "remote", "finish",
     ])
 render("alpine/scripts/install-fnm.sh", ["header", "musl", "env"])

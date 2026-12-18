@@ -52,6 +52,21 @@ git -C "$plugin" checkout -q "$pin"
 SHELL=$(command -v zsh)
 export SHELL
 
+# Match Functions/Init/.autocomplete__async in the pinned zsh-autocomplete.
+# Populate a fresh cache during installation so first use works offline.
+zasync_dir="${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zasync"
+if [[ ! -e $zasync_dir && ! -L $zasync_dir ]]; then (
+  mkdir -p "${zasync_dir%/*}"
+  staging=$(mktemp -d "${zasync_dir%/*}/.zasync.XXXXXXXX")
+  trap 'rm -rf "$staging"' EXIT
+  zasync_pin=6c1a1a2ff28c137eb3d9622ba20c680665a2fbe5
+  git init -q "$staging"
+  git -C "$staging" fetch -q --depth=1 https://github.com/marlonrichert/zasync.git "$zasync_pin"
+  git -C "$staging" checkout -q --detach "$zasync_pin"
+  test -s "$staging/zasync"
+  mv -T "$staging" "$zasync_dir"
+); fi
+
 # A custom directory set in .zshrc may differ from the inherited one.
 if ! zsh -lic 'print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1"' \
     zsh "$tmp/custom" > "$tmp/probe.log" 2>&1; then
