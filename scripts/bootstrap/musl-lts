@@ -1,0 +1,6 @@
+# The mirror can publish an LTS release before all musl builds are ready.
+node_release=$(curl -fsSL "$FNM_NODE_DIST_MIRROR/index.json" |
+  jq -er --arg platform "linux-$FNM_ARCH" '
+    map(select(.lts and (.files | index($platform))))
+    | max_by(.version | ltrimstr("v") | split(".") | map(tonumber))
+    | .version // error("No LTS build for " + $platform)')

@@ -153,9 +153,16 @@ if ! grep -q 'fnm env ' "$HOME/.zshrc"; then
   append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
 fi
 
+# The mirror can publish an LTS release before all musl builds are ready.
+node_release=$(curl -fsSL "$FNM_NODE_DIST_MIRROR/index.json" |
+  jq -er --arg platform "linux-$FNM_ARCH" '
+    map(select(.lts and (.files | index($platform))))
+    | max_by(.version | ltrimstr("v") | split(".") | map(tonumber))
+    | .version // error("No LTS build for " + $platform)')
+
 settings=$(fnm env --shell=bash)
 eval "$settings"
-fnm install --lts --use
+fnm install "$node_release" --use
 export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
 if [[ ! -x $PNPM_HOME/bin/pnpm ]]; then
   curl -fsSL https://get.pnpm.io/install.sh -o "$tmp/pnpm.sh"
@@ -184,14 +191,27 @@ admin sh <<'REMOTE_HELPER'
 set -eu
 
 cat > /etc/profile.d/gitRemoteChanger.sh <<"EOF"
-# Switch the origin remote to ssh: https://host/owner/repo -> git@host:owner/repo
-git-ssh() {
-  git remote set-url origin "$(git remote get-url origin | sed -E 's,^https://([^/]*)/(.*)$,git@\1:\2,')"
+# Read the stored URL so Git's insteadOf rules never become part of the remote.
+_linux_stuff_convert_origin() {
+  local original converted
+  original=$(git config --local --get-all remote.origin.url) || return 1
+  # A single set-url cannot safely convert a multi-URL remote.
+  case "$original" in
+    *'
+'*) return 1 ;;
+  esac
+  converted=$(printf '%s\n' "$original" | sed -E "$1") || return 1
+  if [ "$converted" != "$original" ]; then
+    git remote set-url origin "$converted"
+  fi
 }
 
-# Switch the origin remote to https: git@host:owner/repo -> https://host/owner/repo
+git-ssh() {
+  _linux_stuff_convert_origin 's,^https://([[:alnum:]_.-]+)/([^/].*)$,git@\1:\2,'
+}
+
 git-https() {
-  git remote set-url origin "$(git remote get-url origin | sed -E 's,^git@([^:]*):/?(.*)$,https://\1/\2,')"
+  _linux_stuff_convert_origin 's,^git@([[:alnum:]_.-]+):/?([^/].*)$,https://\1/\2,'
 }
 EOF
 

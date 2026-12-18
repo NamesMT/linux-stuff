@@ -5,3 +5,4 @@ if ! command -v fnm >/dev/null; then
   bash "$tmp/fnm.sh" --install-dir "$FNM_DIR" --skip-shell
 fi
 append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
+node_release=--lts

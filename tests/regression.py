@@ -42,6 +42,32 @@ class Regression(unittest.TestCase):
                 (self.dir / "conf").write_text(data)
                 self.assertEqual(self.shell(function + "update_wsl conf", NEW_USER="mt"), after)
 
+    def test_remote_conversion(self):
+        installer = (ROOT / "scripts/git-remote-changer.sh").read_text()
+        self.shell(installer.replace("/etc/profile.d/gitRemoteChanger.sh", '"$HOME/remote"'))
+        self.shell("git init -q")
+        self.shell('source ./remote; git-ssh', False)
+        self.shell("git remote add origin https://host/team/repo.git")
+
+        def convert(command):
+            return self.shell(f"set -e; source ./remote; {command}; git config --get remote.origin.url").strip()
+
+        self.assertEqual(convert("git-ssh"), "git@host:team/repo.git")
+        self.assertEqual(convert("git-ssh"), "git@host:team/repo.git")
+        self.assertEqual(convert("git-https"), "https://host/team/repo.git")
+        self.shell("git config url.https://mirror/.insteadOf https://host/")
+        self.assertEqual(convert("git-ssh"), "git@host:team/repo.git")
+        for url in ("https://user@host/team/repo", "https://host:8443/team/repo",
+                    "ssh://git@host:2222/team/repo", "../local"):
+            self.shell('git remote set-url origin "$URL"', URL=url)
+            self.assertEqual(convert("git-ssh"), url)
+            self.assertEqual(convert("git-https"), url)
+
+        self.shell("git remote set-url --add origin https://host/another.git")
+        self.shell("source ./remote; git-ssh", False)
+        self.assertEqual(self.shell("git config --get-all remote.origin.url").splitlines(),
+                         ["../local", "https://host/another.git"])
+
     def test_versions(self):
         script = f'bash "{ROOT}/.github/scripts/version.sh"'
         self.env.update(GITHUB_OUTPUT="out", GITHUB_REF_TYPE="branch", RELEASE="")
@@ -64,6 +90,21 @@ class Regression(unittest.TestCase):
             self.shell((parts/"header").read_text() + (parts/"musl").read_text() +
                        f'test "$FNM_ARCH" = "{arch}" && test -n "$FNM_NODE_DIST_MIRROR"')
 
+    def test_available_musl_lts(self):
+        self.stub("curl", """cat <<'JSON'
+[
+  {"version":"v28.0.0","lts":false,"files":["linux-x64-musl"]},
+  {"version":"v26.11.0","lts":"L","files":["linux-arm64-musl"]},
+  {"version":"v26.9.0","lts":"L","files":["linux-x64-musl"]},
+  {"version":"v26.10.0","lts":"L","files":["linux-x64-musl"]}
+]
+JSON""")
+        script = (ROOT / "scripts/bootstrap/musl-lts").read_text()
+        code = 'set -eu -o pipefail\nFNM_NODE_DIST_MIRROR=fixture\n' + script + 'echo "$node_release"'
+        self.assertEqual(self.shell(code, FNM_ARCH="x64-musl").strip(), "v26.10.0")
+        self.assertEqual(self.shell(code, FNM_ARCH="arm64-musl").strip(), "v26.11.0")
+        self.shell(code, False, FNM_ARCH="missing")
+
     def test_installer_errors_and_rerun(self):
         self.stub("fnm", "exit 0")
         self.stub("curl", """if [[ $FAIL == curl ]]; then exit 22; fi
@@ -74,7 +115,7 @@ chmod +x "$PNPM_HOME/bin/pnpm"
 INSTALL
 """)
         parts = ROOT / "scripts/bootstrap"
-        code = (parts/"header").read_text() + (parts/"tools").read_text() + "echo done"
+        code = (parts/"header").read_text() + "node_release=--lts\n" + (parts/"tools").read_text() + "echo done"
         for failure in ("curl", "pnpm"):
             self.assertNotIn("done", self.shell(code, False, FAIL=failure))
         for _ in range(2):
@@ -93,7 +134,9 @@ INSTALL
 elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; fi""")
         self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
         self.stub("env", """[[ $* == *"zsh -lic"* ]]""")
-        self.stub("curl", """if [[ $1 == -fsSL && $2 == -o ]]; then
+        self.stub("curl", """if [[ $2 == */index.json ]]; then
+  echo '[{"version":"v26.0.0","lts":"L","files":["linux-x64-musl","linux-arm64-musl"]}]'
+elif [[ $1 == -fsSL && $2 == -o ]]; then
   echo 'mkdir -p "$HOME/.oh-my-zsh"; touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"; echo "# config" > "$HOME/.zshrc"' > "$3"
 else
   echo 'mkdir -p "$PNPM_HOME/bin"; cp "$HOME/fnm" "$PNPM_HOME/bin/pnpm"' > "$4"

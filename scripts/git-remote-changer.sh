@@ -8,14 +8,27 @@
 set -eu
 
 cat > /etc/profile.d/gitRemoteChanger.sh <<"EOF"
-# Switch the origin remote to ssh: https://host/owner/repo -> git@host:owner/repo
-git-ssh() {
-  git remote set-url origin "$(git remote get-url origin | sed -E 's,^https://([^/]*)/(.*)$,git@\1:\2,')"
+# Read the stored URL so Git's insteadOf rules never become part of the remote.
+_linux_stuff_convert_origin() {
+  local original converted
+  original=$(git config --local --get-all remote.origin.url) || return 1
+  # A single set-url cannot safely convert a multi-URL remote.
+  case "$original" in
+    *'
+'*) return 1 ;;
+  esac
+  converted=$(printf '%s\n' "$original" | sed -E "$1") || return 1
+  if [ "$converted" != "$original" ]; then
+    git remote set-url origin "$converted"
+  fi
 }
 
-# Switch the origin remote to https: git@host:owner/repo -> https://host/owner/repo
+git-ssh() {
+  _linux_stuff_convert_origin 's,^https://([[:alnum:]_.-]+)/([^/].*)$,git@\1:\2,'
+}
+
 git-https() {
-  git remote set-url origin "$(git remote get-url origin | sed -E 's,^git@([^:]*):/?(.*)$,https://\1/\2,')"
+  _linux_stuff_convert_origin 's,^git@([[:alnum:]_.-]+):/?([^/].*)$,https://\1/\2,'
 }
 EOF
 

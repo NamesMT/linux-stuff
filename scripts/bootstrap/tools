@@ -1,6 +1,6 @@
 settings=$(fnm env --shell=bash)
 eval "$settings"
-fnm install --lts --use
+fnm install "$node_release" --use
 export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
 if [[ ! -x $PNPM_HOME/bin/pnpm ]]; then
   curl -fsSL https://get.pnpm.io/install.sh -o "$tmp/pnpm.sh"

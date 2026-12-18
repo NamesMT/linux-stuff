@@ -12,6 +12,8 @@
   - [@antfu/ni](https://github.com/antfu/ni)
 - aws-cli v2 from the distro repo (**aws** tag)
 - git + Oh My Zsh! (**dev** tag)
+  - `git-ssh` and `git-https` switch a single `origin` between `https://host/team/repo` and `git@host:team/repo`.
+    URLs with embedded HTTPS credentials or custom ports stay unchanged. The helpers refuse multiple origin URLs.
   - Theme: [spaceship](https://spaceship-prompt.sh/)
     - SPACESHIP_USER_SHOW=false
     - SPACESHIP_DIR_TRUNC_REPO=false
@@ -75,6 +77,8 @@ curl -fsSL https://raw.githubusercontent.com/NamesMT/linux-stuff/main/scripts/in
 ##### `alpine-node-dev` dev environment setup:
 
 *(Tips: Follow [Yuka](https://github.com/yuk7/AlpineWSL)'s instruction to install Alpine WSL2)*
+
+The Alpine installer selects the newest Node LTS release with a musl build for your CPU. The mirror may list newer releases before it has binaries for every architecture.
 
 Run `alpine-node-dev` script: *([`fnm`](https://github.com/Schniz/fnm) included to manage node version)*
 ```sh
