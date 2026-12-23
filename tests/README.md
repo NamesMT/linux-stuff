@@ -42,6 +42,7 @@ Add a `scenario_*` function to `drive.py`, register it in `SCENARIOS`, then asse
 
 Run from the repository root.
 
+- `python3 tests/static.py` only reads files. It runs no installer code.
 - `python3 tests/regression.py` requires jq and runs offline fixtures for WSL, release selection and retries,
   immutable promotion, missing images, standalone pnpm, musl selection and installer failures.
 - `bash tests/bootstrap.sh arch` installs twice as a non-root user in a disposable container,

@@ -1,4 +1,18 @@
-if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
+# This marker outlives a failed setup, so a rerun starts it over instead of skipping it.
+omz="$HOME/.oh-my-zsh"
+unfinished="$HOME/.oh-my-zsh.unfinished"
+if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
+  stamp="$(date +%Y%m%d%H%M%S)-$$"
+  if [[ -e $omz || -L $omz ]]; then
+    mv -T "$omz" "$omz.backup.$stamp"
+    echo "Saved incomplete Oh My Zsh at $omz.backup.$stamp"
+  fi
+  # zsh-in-docker overwrites .zshrc even when its Oh My Zsh download failed.
+  if [[ -f $HOME/.zshrc ]]; then
+    cp -L "$HOME/.zshrc" "$HOME/.zshrc.backup.$stamp"
+    echo "Saved previous Zsh configuration at $HOME/.zshrc.backup.$stamp"
+  fi
+  touch "$unfinished"
   curl -fsSL -o "$tmp/zsh-in-docker.sh" \
     https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
   sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
@@ -14,7 +28,8 @@ if [[ ! -f $HOME/.oh-my-zsh/oh-my-zsh.sh ]]; then
     -p F-Sy-H \
     -p zsh-autocomplete
   test -s "$HOME/.zshrc"
-  test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+  test -f "$omz/oh-my-zsh.sh"
+  rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
 if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then
