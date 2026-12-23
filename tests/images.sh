@@ -8,6 +8,11 @@ for variant in node node-dev node-aws node-aws-dev; do
     test "$(pnpm --version)" = "$EXPECTED"
     command -v ni
   '
+  # su -, sshd and env -i start login shells without the image environment.
+  docker run --rm "$image" env -i HOME=/root TERM=xterm EXPECTED="$PNPM_VERSION" /bin/zsh -lec '
+    test "$(pnpm --version)" = "$EXPECTED"
+    case ":$PATH:" in *::*) echo "Empty PATH entry: $PATH" >&2; exit 1 ;; esac
+  '
   if [[ $variant == *aws* ]]; then
     docker run --rm "$image" sh -ec 'aws --version; AWS_PAGER="" aws help >/dev/null'
   fi

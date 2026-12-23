@@ -31,6 +31,14 @@ class Static(unittest.TestCase):
                             'test -f "$omz/oh-my-zsh.sh"',
                             'rm "$unfinished"')
 
+    def test_pnpm_profile_has_a_real_home(self):
+        # A literal $PNPM_HOME is empty in a clean login shell and puts "." on PATH.
+        for distro in DISTROS:
+            with self.subTest(distro):
+                text = dockerfile(distro)
+                self.assertNotIn('export PNPM_HOME="$PNPM_HOME"', text)
+                self.assertRegex(text, r"""printf 'export PNPM_HOME="\$\{PNPM_HOME:-%s\}"[^']*' "\$PNPM_HOME" \\\n  > /etc/profile\.d/pnpm\.sh""")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -26,7 +26,7 @@ ENV PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH"
 # ENV PATH alone is not enough: the zsh SHELL for RUN resets PATH from /etc/passwd at
 # build time, and /etc/zsh/zprofile sources /etc/profile, which rebuilds it again. A
 # profile.d file is the one place sourced (and surviving) in every shell mode.
-RUN printf 'export PNPM_HOME="$PNPM_HOME"\ncase ":$PATH:" in\n  ":$PNPM_HOME/bin:"*) ;;\n  *) export PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH" ;;\nesac\n' \
+RUN printf 'export PNPM_HOME="${PNPM_HOME:-%s}"\ncase ":$PATH:" in\n  ":$PNPM_HOME/bin:"*) ;;\n  *) export PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH" ;;\nesac\n' "$PNPM_HOME" \
   > /etc/profile.d/pnpm.sh
 ARG PNPM_VERSION
 RUN curl -fsSL https://get.pnpm.io/install.sh -o /tmp/install-pnpm.sh && \
