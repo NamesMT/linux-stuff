@@ -172,6 +172,7 @@ tested Node LTS and pnpm version. To build just one target, run
 
 - `.github/workflows/images.yml` tests both distributions on native runners. Arch uses amd64. Alpine uses amd64 and arm64.
 - Successful builds of the newest release refresh the floating tags and legacy mirrors.
+  Floating tags move to a new pnpm major only after npm's `latest` tag does.
   Release builds also fill missing `<distro>-<variant>_pnpm<version>` tags. Existing pins are preserved.
 - The daily job checks stable npm releases starting at 12.29.0 and requests up to three incomplete releases per run.
   To retry one, dispatch **Build and verify Node images** on main with an existing tagged version such as `12.29.0`.

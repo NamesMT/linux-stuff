@@ -97,7 +97,8 @@ and the host bootstrap one-liners.
   on an old Node when upstream drops that release, without failing the build.
 - Resolve explicit pnpm versions before a build. The installer updates shell startup files, so export
   PNPM_HOME and PATH in the running Bash process too. Zsh login shells also need /etc/profile.d/pnpm.sh.
-- Keep published pins immutable. Only the newest stable version may refresh floating tags.
+- Keep published pins immutable. Only the newest stable version may refresh floating tags,
+  within the major that npm `latest` has reached.
 - zsh-autocomplete is pinned to 750cf53 to retain type-ahead after upstream #907.
   Keep scripts/bootstrap/zasync aligned with its upstream zasync_commit so first use works offline.
   Deferred compinit can omit _node and _yarn. Verify both registrations and real Tab behavior on a PTY.
