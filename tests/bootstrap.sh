@@ -4,7 +4,7 @@ set -euo pipefail
 case $1 in
   arch) image=archlinux:latest ;;
   ubuntu) image=ubuntu:24.04 ;;
-  alpine) image=alpine:3.24 ;;
+  alpine) image=alpine:latest ;;
   *) exit 2 ;;
 esac
 docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '

@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-ARG ALPINE_VERSION=3.24
+# Empty follows the current Alpine. A pinned release stops getting Node updates once
+# upstream drops it, and builds stay green. Override only for a one-off build.
+ARG ALPINE_VERSION=
 
 FROM node:lts-alpine${ALPINE_VERSION} AS node
 LABEL maintainer="dangquoctrung123@gmail.com"

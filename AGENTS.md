@@ -89,10 +89,12 @@ and the host bootstrap one-liners.
 - Alpine takes aws-cli from the distro repo: the official prebuilt aws-cli v2 binary is glibc-only and fails on musl (`dladdr1`) even with `gcompat`.
 - `mandoc` is installed with aws-cli so `aws help` can render man pages; `groff` is avoided to keep the layer small.
 - pnpm is a **standalone binary** from `get.pnpm.io`, not corepack: a corepack shim is written into the active Node's `bin`, so any Node change (an image rebuild, or fnm on the host) strands it. The binary needs no Node at all.
-- Verified on musl (Alpine `node:lts-alpine3.24`, same installer) — the arm64 leg is what to watch:
+- Verified on musl (Alpine `node:lts-alpine`, same installer) — the arm64 leg is what to watch:
   - `12.x`: x64 + arm64, installed to `$PNPM_HOME/bin/`.
   - `11.x`: x64 works; **arm64 aborts** (every v11 arm64-musl build segfaults upstream, pnpm#10443) — a `pnpm11*` tag fails the Alpine arm64 build.
   - `10.x`: installs and runs on both, but to the v10 layout `$PNPM_HOME/pnpm`, **not** `$PNPM_HOME/bin/pnpm`, so the `test -x` guard fails. Use 12.x or newer.
+- Follow `node:lts-alpine` and `node:lts-slim`. A tag that names a distro release (`lts-alpine3.23`) freezes
+  on an old Node when upstream drops that release, without failing the build.
 - Resolve explicit pnpm versions before a build. The installer updates shell startup files, so export
   PNPM_HOME and PATH in the running Bash process too. Zsh login shells also need /etc/profile.d/pnpm.sh.
 - Keep published pins immutable. Only the newest stable version may refresh floating tags.

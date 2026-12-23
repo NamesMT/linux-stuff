@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 ARG ARCH_VERSION=latest
 
-FROM node:lts-bookworm-slim AS lts
+FROM node:lts-slim AS lts
 FROM archlinux:${ARCH_VERSION} AS node
 LABEL maintainer="dangquoctrung123@gmail.com"
 
