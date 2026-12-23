@@ -170,6 +170,37 @@ fi""")
             self.assertEqual((home / ".zshrc").read_text().count("fnm env"), 1)
             self.assertEqual((home / ".nirc").read_text().count("defaultAgent=pnpm"), 1)
 
+    def test_unfinished_shell_setup_starts_over(self):
+        omz = self.dir / ".oh-my-zsh"
+        zshrc = self.dir / ".zshrc"
+        zshrc.write_text("# mine")
+        self.stub("zsh", "exit 0")
+        self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi""")
+        # Like zsh-in-docker: Oh My Zsh first, then the clones, .zshrc last.
+        self.stub("curl", """cat > "$3" <<'INSTALL'
+set -e
+mkdir "$HOME/.oh-my-zsh"
+touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+echo "# stock" > "$HOME/.zshrc"
+[ "$FAIL" != clone ]
+echo "# full" > "$HOME/.zshrc"
+INSTALL""")
+        parts = ROOT / "scripts/bootstrap"
+        code = (parts/"header").read_text() + (parts/"zsh").read_text() + "\necho done"
+        self.assertNotIn("done", self.shell(code, False, FAIL="clone"))
+        self.shell(code, FAIL="")
+        self.assertIn("# full", zshrc.read_text())
+        self.assertFalse((self.dir / ".oh-my-zsh.unfinished").exists())
+        backups = [path.read_text() for path in self.dir.glob(".zshrc.backup.*")]
+        self.assertIn("# mine", backups)
+
+        # A complete installation is left alone.
+        zshrc.write_text("# edited, sources oh-my-zsh.sh")
+        (omz / "keep").touch()
+        self.shell(code, FAIL="clone")
+        self.assertEqual(zshrc.read_text(), "# edited, sources oh-my-zsh.sh")
+        self.assertTrue((omz / "keep").exists())
+
     def test_highlighter_repair(self):
         custom = self.dir / "custom space"
         dest = custom / "plugins/F-Sy-H"

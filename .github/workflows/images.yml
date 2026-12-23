@@ -37,6 +37,7 @@ jobs:
           git diff --exit-code
           git ls-files -z '*.sh' | xargs -0 -n1 bash -n
           git ls-files -z '*.sh' | xargs -0 shellcheck --severity=error
+          python3 tests/static.py
           python3 tests/regression.py
 
   bootstrap:

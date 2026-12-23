@@ -62,6 +62,8 @@ docker run -it --rm namesmt/linux-stuff:arch-node-dev_pnpm12.29.0
 Run the dev installers as your intended login user with Bash and sudo available.
 They change that account’s shell, install system packages, configure Zsh, and install Git helpers under /etc/profile.d.
 Back up custom shell configuration first. Existing Oh My Zsh installations keep their theme and plugin list.
+If the Zsh setup is interrupted, run the installer again. It starts that step over and keeps the previous
+`~/.oh-my-zsh` and `~/.zshrc` beside the originals as `.backup.*`.
 On a minimal Alpine installation, install Bash, wget and sudo as root before starting.
 
 If Oh My Zsh reports a missing F-Sy-H plugin, run this in the affected Zsh session.
