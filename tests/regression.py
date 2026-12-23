@@ -83,6 +83,7 @@ class Regression(unittest.TestCase):
                          ["../local", "https://host/another.git"])
 
     def test_versions(self):
+        self.stub("curl", """echo '{"latest":"'"${LATEST:-12.10.0}"'"}'""")
         script = f'bash "{ROOT}/.github/scripts/version.sh"'
         self.env.update(GITHUB_OUTPUT="out", GITHUB_REF_TYPE="branch", RELEASE="")
         self.shell("git init -q; git -c user.name=test -c user.email=test@example.org commit -qm init --allow-empty")
@@ -90,6 +91,11 @@ class Regression(unittest.TestCase):
         self.shell("git tag pnpm12.9.0; git tag pnpm12.10.0; git tag pnpm13.0.0-rc; git tag v100")
         self.shell(script)
         self.assertEqual((self.dir / "out").read_text(), "version=12.10.0\n")
+        self.shell("git tag pnpm13.0.0")
+        for latest, expected in (("12.9.0", "12.10.0"), ("13.0.0", "13.0.0")):
+            (self.dir / "out").unlink()
+            self.shell(script, LATEST=latest)
+            self.assertEqual((self.dir / "out").read_text(), f"version={expected}\n")
         for bad in ("12.1.1", "13.0.0-rc", "garbage"):
             self.shell(script, False, RELEASE=bad)
 
@@ -251,7 +257,7 @@ esac""")
     def test_promotion(self):
         self.stub("git", "echo refs/tags/pnpm12.29.0")
         self.stub("docker", 'echo "$@"')
-        self.stub("curl", 'echo "$STATUS"')
+        self.stub("curl", """if [[ $* == *dist-tags* ]]; then echo '{"latest":"12.29.0"}'; else echo "$STATUS"; fi""")
         self.env.update(GITHUB_REPOSITORY="Test/Example", PIN="true", RUN="test",
                         PNPM_VERSION="12.29.0")
         script = f'bash "{ROOT}/.github/scripts/promote.sh"'
@@ -262,6 +268,10 @@ esac""")
         self.assertEqual(out.count("-arm64"), 12)
         old = self.shell(script, STATUS="404", PNPM_VERSION="12.28.0")
         self.assertEqual(old.count("imagetools"), 8)
+        self.stub("git", "echo refs/tags/pnpm12.29.0; echo refs/tags/pnpm13.0.0")
+        early = self.shell(script, STATUS="404", PNPM_VERSION="13.0.0")
+        self.assertEqual(early.count("imagetools"), 8)
+        self.assertEqual(self.shell(script, STATUS="404").count("imagetools"), 24)
 
 
 if __name__ == "__main__":

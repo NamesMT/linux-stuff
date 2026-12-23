@@ -71,6 +71,13 @@ class Static(unittest.TestCase):
         script = (ROOT / ".github/scripts/unstage.sh").read_text()
         self.assertEqual(re.findall(r"/tags/(\S+)/", script), ["ci-$RUN-$name"])
 
+    def test_floating_tags_wait_for_npm_latest(self):
+        scripts = ROOT / ".github/scripts"
+        self.assertIn("dist-tags", (scripts / "newest.sh").read_text())
+        for name in ("version.sh", "promote.sh"):
+            self.assertIn("newest.sh", (scripts / name).read_text())
+            self.assertNotIn("sort -V", (scripts / name).read_text())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

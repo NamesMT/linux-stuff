@@ -2,7 +2,7 @@
 set -euo pipefail
 repo=${GITHUB_REPOSITORY,,}
 # Re-check remote tags after testing so an older build can't roll back latest.
-latest=$(git ls-remote --tags --refs origin 'pnpm*' | cut -f2 | sed -nE 's@^refs/tags/pnpm([0-9]+\.[0-9]+\.[0-9]+)$@\1@p' | sort -V | tail -1)
+latest=$(git ls-remote --tags --refs origin 'pnpm*' | sed 's@.*refs/tags/@@' | bash "$(dirname "$0")/newest.sh")
 [[ -n $latest ]]
 for distro in arch alpine; do
   for variant in node node-dev node-aws node-aws-dev; do
