@@ -16,6 +16,10 @@ for variant in node node-dev node-aws node-aws-dev; do
   if [[ $variant == *aws* ]]; then
     docker run --rm "$image" sh -ec 'aws --version; AWS_PAGER="" aws help >/dev/null'
   fi
-  if [[ $variant == *dev ]]; then bash tests/run.sh "$image"; fi
+  if [[ $variant == *dev ]]; then
+    bash tests/run.sh "$image"
+    # An uninstalled locale makes glibc bash warn and zsh count bytes.
+    docker run --rm "$image" zsh -lic 'x=é; (( ${#x} == 1 )) && test -z "$(bash -c : 2>&1)"'
+  fi
   docker image inspect --format '{{.Size}}' "$image"
 done

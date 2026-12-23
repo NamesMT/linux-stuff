@@ -26,6 +26,7 @@ docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '
     test "$login" -ef "$(command -v zsh)" || { echo "Wrong login shell: $login"; exit 1; }
     test "$(grep -cx defaultAgent=pnpm .nirc)" = 1
   done
+  sudo -Hu developer zsh -lic "test -z \"\$(bash -c : 2>&1)\"" || { echo "Shell locale is not installed"; exit 1; }
   sudo -Hu developer zsh -lic "
     set -e
     before=\$(command -v pnpm)

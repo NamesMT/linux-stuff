@@ -29,6 +29,11 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
     -p zsh-autocomplete
   test -s "$HOME/.zshrc"
   test -f "$omz/oh-my-zsh.sh"
+  # zsh-in-docker hardcodes en_US.UTF-8. Keep it only where that locale exists.
+  # No grep -q: with pipefail, its early exit would read as a missing locale.
+  if ! locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' >/dev/null; then
+    sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
+  fi
   rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
