@@ -39,6 +39,14 @@ class Static(unittest.TestCase):
                 self.assertNotIn('export PNPM_HOME="$PNPM_HOME"', text)
                 self.assertRegex(text, r"""printf 'export PNPM_HOME="\$\{PNPM_HOME:-%s\}"[^']*' "\$PNPM_HOME" \\\n  > /etc/profile\.d/pnpm\.sh""")
 
+    def test_shell_config_uses_an_installed_locale(self):
+        fix = """sed -i "s/'en_US\\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc\""""
+        for distro in DISTROS:
+            with self.subTest(distro):
+                self.before(dockerfile(distro), "-p zsh-autocomplete", fix, "FROM node AS node-aws")
+        self.before((ROOT / "scripts/bootstrap/zsh").read_text(),
+                    "-p zsh-autocomplete", "locale -a", fix, 'rm "$unfinished"')
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
