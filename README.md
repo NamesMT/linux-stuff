@@ -177,7 +177,7 @@ tested Node LTS and pnpm version. To build just one target, run
   To retry one, dispatch **Build and verify Node images** on main with an existing tagged version such as `12.29.0`.
   Leave the input blank to rebuild only floating tags.
 - Temporary `ci-*` tags stage the tested architecture images. Exclude them from deployment automation.
-  Apply a Docker Hub retention rule to these tags if storage is limited.
+  Each run deletes its own when `DOCKER_HUB_PAT` has delete permission, and warns otherwise.
 - The scheduled check looks for missing pins. It cannot repair an already published tag with incorrect contents.
   Verify historical images with `docker run --rm IMAGE pnpm --version` and prefer a verified digest for deployments.
 

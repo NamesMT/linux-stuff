@@ -64,6 +64,13 @@ class Static(unittest.TestCase):
                 layer = text[text.index("RUN curl -fsSL -o /tmp/zsh-in-docker.sh"):].split("\n\n")[0]
                 self.assertIn('rm -rf "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git', layer)
 
+    def test_staging_tags_are_removed(self):
+        workflow = (ROOT / ".github/workflows/images.yml").read_text()
+        self.before(workflow, "name: Stage tested images", "promote.sh", "if: always()", "unstage.sh")
+        # Only this run's own temporary tags may ever be deleted.
+        script = (ROOT / ".github/scripts/unstage.sh").read_text()
+        self.assertEqual(re.findall(r"/tags/(\S+)/", script), ["ci-$RUN-$name"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
