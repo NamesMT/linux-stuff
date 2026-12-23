@@ -20,6 +20,11 @@ for variant in node node-dev node-aws node-aws-dev; do
     bash tests/run.sh "$image"
     # An uninstalled locale makes glibc bash warn and zsh count bytes.
     docker run --rm "$image" zsh -lic 'x=é; (( ${#x} == 1 )) && test -z "$(bash -c : 2>&1)"'
+    docker run --rm "$image" sh -ec 'cd ~/.oh-my-zsh/custom
+      test -s themes/spaceship-prompt/spaceship.zsh
+      test ! -e themes/spaceship-prompt/.git
+      test ! -e plugins/zsh-autosuggestions/.git
+      test ! -e plugins/zsh-completions/.git'
   fi
   docker image inspect --format '{{.Size}}' "$image"
 done

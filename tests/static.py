@@ -57,6 +57,13 @@ class Static(unittest.TestCase):
                 tag = re.sub(r"\$\{(\w+)\}", lambda match: args[match[1]], tag)
                 self.assertIn(tag, ("lts-alpine", "lts-slim"))
 
+    def test_plugin_histories_are_dropped_in_the_layer_that_clones_them(self):
+        for distro in DISTROS:
+            with self.subTest(distro):
+                text = dockerfile(distro)
+                layer = text[text.index("RUN curl -fsSL -o /tmp/zsh-in-docker.sh"):].split("\n\n")[0]
+                self.assertIn('rm -rf "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git', layer)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

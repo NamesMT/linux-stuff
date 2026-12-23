@@ -49,6 +49,7 @@ RUN apk add --no-cache git bash
 RUN --mount=type=bind,source=scripts/git-remote-changer.sh,target=/tmp/remote.sh sh /tmp/remote.sh
 
 # zsh-in-docker hardcodes en_US.UTF-8, which the base image does not ship.
+# It also clones full histories. Drop them in this layer, or they stay in the image.
 # curl + guard: a failed fetch must fail the build, not silently ship an image with no zsh config.
 RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
     https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh && \
@@ -65,7 +66,8 @@ RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
   -p F-Sy-H \
   -p zsh-autocomplete && \
   test -f "$HOME/.zshrc" && rm /tmp/zsh-in-docker.sh && \
-  sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
+  sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc" && \
+  rm -rf "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git
 
 RUN --mount=type=bind,source=scripts/install-fsh.sh,target=/tmp/fsh.sh bash /tmp/fsh.sh
 
