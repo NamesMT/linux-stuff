@@ -47,6 +47,16 @@ class Static(unittest.TestCase):
         self.before((ROOT / "scripts/bootstrap/zsh").read_text(),
                     "-p zsh-autocomplete", "locale -a", fix, 'rm "$unfinished"')
 
+    def test_node_base_tags_keep_receiving_updates(self):
+        # node:lts-<distro release> stays published but frozen once upstream drops that release.
+        for distro in DISTROS:
+            with self.subTest(distro):
+                text = dockerfile(distro)
+                args = dict(re.findall(r"^ARG (\w+)=?(.*)$", text, re.M))
+                tag = re.search(r"^FROM node:(\S+)", text, re.M)[1]
+                tag = re.sub(r"\$\{(\w+)\}", lambda match: args[match[1]], tag)
+                self.assertIn(tag, ("lts-alpine", "lts-slim"))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
