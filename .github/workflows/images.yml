@@ -121,3 +121,9 @@ jobs:
             done
           done
       - run: bash .github/scripts/promote.sh
+      # Best effort: published images are complete without it.
+      - if: always()
+        continue-on-error: true
+        env:
+          DOCKER_HUB_PAT: ${{ secrets.DOCKER_HUB_PAT }}
+        run: bash .github/scripts/unstage.sh
