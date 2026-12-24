@@ -1,6 +1,11 @@
-"""Text-only checks. Nothing here runs an installer, so it is safe on any machine."""
+"""Fast checks. Nothing here runs an installer or reaches the network, so it is safe on any machine."""
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import json
+import os
 import re
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,9 +72,31 @@ class Static(unittest.TestCase):
     def test_staging_tags_are_removed(self):
         workflow = (ROOT / ".github/workflows/images.yml").read_text()
         self.before(workflow, "name: Stage tested images", "promote.sh", "if: always()", "unstage.sh")
-        # Only this run's own temporary tags may ever be deleted.
-        script = (ROOT / ".github/scripts/unstage.sh").read_text()
-        self.assertEqual(re.findall(r"/tags/(\S+)/", script), ["ci-$RUN-$name"])
+        # Never a published tag, nor one of a run that may still be going.
+        now = datetime.now(timezone.utc)
+        listed = [("ci-1-1-arch-node-amd64", 2), ("ci-2-1-arch-node-amd64", 0), ("arch-node", 2), ("arch-node_pnpm12.30.0", 2), ("ci-notes", 2)]
+        listing = json.dumps({"results": [
+            {"name": name, "last_updated": (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+            for name, days in listed
+        ]})
+        with tempfile.TemporaryDirectory() as tmp:
+            curl = Path(tmp, "curl")
+            curl.write_text("""#!/usr/bin/env bash
+case "$*" in
+  *auth/token*) cat > /dev/null; echo '{"access_token":"fake"}' ;;
+  *DELETE*) echo "${@: -1}" >> "$DELETED"; printf 204 ;;
+  *) printf '%s' "$LISTING" ;;
+esac
+""")
+            curl.chmod(0o755)
+            deleted = Path(tmp, "deleted")
+            env = {**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}", "LISTING": listing, "DELETED": str(deleted),
+                   "GITHUB_REPOSITORY": "Owner/repo", "RUN": "3-1", "DOCKER_HUB_PAT": "fake"}
+            subprocess.run(["bash", str(ROOT / ".github/scripts/unstage.sh")], env=env, check=True, stdout=subprocess.DEVNULL)
+            tags = re.findall(r"/repositories/owner/repo/tags/(\S+)/", deleted.read_text())
+        own = [tag for tag in tags if tag.startswith("ci-3-1-")]
+        self.assertEqual(len(own), 12)
+        self.assertEqual([tag for tag in tags if tag not in own], ["ci-1-1-arch-node-amd64"])
 
     def test_floating_tags_wait_for_npm_latest(self):
         scripts = ROOT / ".github/scripts"
