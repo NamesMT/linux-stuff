@@ -1,0 +1,31 @@
+name: Update Docker Hub descriptions
+
+on:
+  push:
+    branches: [main]
+    paths: [README.md, .github/workflows/dockerhub_description.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dockerhub-description
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        repository: [linux-stuff, images-alpine, images-arch]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: namesmt
+          password: ${{ secrets.DOCKER_HUB_PAT }} # Needs read, write and delete scope.
+          repository: namesmt/${{ matrix.repository }}
+          # Docker Hub allows 100 bytes. The mirrors keep their own.
+          short-description: ${{ matrix.repository == 'linux-stuff' && github.event.repository.description || '' }}
+          enable-url-completion: true
