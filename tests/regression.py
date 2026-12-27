@@ -9,6 +9,8 @@ import unittest
 
 ROOT = Path.cwd()
 PARTS = ROOT / "scripts/bootstrap"
+# Ubuntu's /etc/zsh/zshrc runs compinit, which prompts on CI about directory permissions.
+NO_GLOBAL_COMPINIT = {"skip_global_compinit": "1"}
 
 
 def fragments(*names):
@@ -202,7 +204,7 @@ fi""")
         return [str(tools / name) for name in ("fnm", "pnpm/bin", "fnm/aliases/default/bin")]
 
     def clean(self, *command, path="/usr/bin:/bin", **env):
-        result = run(command, env={"HOME": str(self.dir), "PATH": path, **env}, text=True, capture_output=True)
+        result = run(command, env={"HOME": str(self.dir), "PATH": path, **NO_GLOBAL_COMPINIT, **env}, text=True, capture_output=True)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return result.stdout.strip()
 
@@ -249,7 +251,7 @@ source "{ROOT}/scripts/interactive.zsh"
 """)
         pid, tty = pty.fork()
         if pid == 0:
-            os.execvpe("zsh", ["zsh", "-i"], {"HOME": str(self.dir), "PATH": "/usr/bin:/bin", "TERM": "xterm"})
+            os.execvpe("zsh", ["zsh", "-i"], {"HOME": str(self.dir), "PATH": "/usr/bin:/bin", "TERM": "xterm", **NO_GLOBAL_COMPINIT})
 
         def send(line):
             if line:
