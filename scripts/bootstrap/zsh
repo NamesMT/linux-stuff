@@ -15,7 +15,8 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
   touch "$unfinished"
   curl -fsSL -o "$tmp/zsh-in-docker.sh" \
     https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
-  sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
+  # Pass the literal expansion through the installer's unquoted heredoc.
+  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
     -x \
     -t https://github.com/spaceship-prompt/spaceship-prompt \
     -a 'SPACESHIP_USER_SHOW=false' \
@@ -37,10 +38,23 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
   rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
-if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then
+SHELL=$(command -v zsh)
+export SHELL
+# Read the effective configuration once, including files sourced by .zshrc.
+if ! zsh -lic '
+  print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/custom" || exit 1
+  print -r -- ${+functions[omz]} ${+functions[_linux_stuff_completions]} ${+functions[_fnm_autoload_hook]} > "$1/hooks"
+' zsh "$tmp" > "$tmp/probe.log" 2>&1; then
+  cat "$tmp/probe.log" >&2
+  exit 1
+fi
+read -r has_omz has_completions has_fnm < "$tmp/hooks"
+custom=$(cat "$tmp/custom")
+[[ $custom == /* ]] || { echo "Expected an absolute ZSH_CUSTOM path" >&2; exit 1; }
+if [[ $has_omz == 0 ]]; then
   append_once 'source "$HOME/.oh-my-zsh/oh-my-zsh.sh"' "$HOME/.zshrc"
 fi
-plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete"
+plugin="$custom/plugins/zsh-autocomplete"
 pin=750cf53b56a2484ae2a3ab8892098d29b2755174
 if [[ ! -d $plugin/.git ]]; then
   git init -q "$tmp/plugin"
@@ -53,5 +67,3 @@ if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
   git -C "$plugin" fetch --depth=1 origin "$pin"
 fi
 git -C "$plugin" checkout -q "$pin"
-SHELL=$(command -v zsh)
-export SHELL

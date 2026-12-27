@@ -30,7 +30,8 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
   touch "$unfinished"
   curl -fsSL -o "$tmp/zsh-in-docker.sh" \
     https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
-  sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
+  # Pass the literal expansion through the installer's unquoted heredoc.
+  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
     -x \
     -t https://github.com/spaceship-prompt/spaceship-prompt \
     -a 'SPACESHIP_USER_SHOW=false' \
@@ -52,10 +53,23 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
   rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
-if ! grep -q 'oh-my-zsh.sh' "$HOME/.zshrc"; then
+SHELL=$(command -v zsh)
+export SHELL
+# Read the effective configuration once, including files sourced by .zshrc.
+if ! zsh -lic '
+  print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/custom" || exit 1
+  print -r -- ${+functions[omz]} ${+functions[_linux_stuff_completions]} ${+functions[_fnm_autoload_hook]} > "$1/hooks"
+' zsh "$tmp" > "$tmp/probe.log" 2>&1; then
+  cat "$tmp/probe.log" >&2
+  exit 1
+fi
+read -r has_omz has_completions has_fnm < "$tmp/hooks"
+custom=$(cat "$tmp/custom")
+[[ $custom == /* ]] || { echo "Expected an absolute ZSH_CUSTOM path" >&2; exit 1; }
+if [[ $has_omz == 0 ]]; then
   append_once 'source "$HOME/.oh-my-zsh/oh-my-zsh.sh"' "$HOME/.zshrc"
 fi
-plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete"
+plugin="$custom/plugins/zsh-autocomplete"
 pin=750cf53b56a2484ae2a3ab8892098d29b2755174
 if [[ ! -d $plugin/.git ]]; then
   git init -q "$tmp/plugin"
@@ -68,8 +82,6 @@ if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
   git -C "$plugin" fetch --depth=1 origin "$pin"
 fi
 git -C "$plugin" checkout -q "$pin"
-SHELL=$(command -v zsh)
-export SHELL
 
 # Match Functions/Init/.autocomplete__async in the pinned zsh-autocomplete.
 # Populate a fresh cache during installation so first use works offline.
@@ -86,13 +98,7 @@ if [[ ! -e $zasync_dir && ! -L $zasync_dir ]]; then (
   mv -T "$staging" "$zasync_dir"
 ); fi
 
-# A custom directory set in .zshrc may differ from the inherited one.
-if ! zsh -lic 'print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1"' \
-    zsh "$tmp/custom" > "$tmp/probe.log" 2>&1; then
-  cat "$tmp/probe.log" >&2
-  exit 1
-fi
-bash -s -- "$(cat "$tmp/custom")" <<'FSH_INSTALL'
+bash -s -- "$custom" <<'FSH_INSTALL'
 #!/usr/bin/env bash
 # Pass the active Oh My Zsh custom directory when calling from Zsh.
 set -euo pipefail
@@ -122,7 +128,7 @@ install_fsh() {
 install_fsh "${1:-}" </dev/null
 FSH_INSTALL
 
-if ! grep -Fxq 'add-zle-hook-widget line-init _linux_stuff_completions' "$HOME/.zshrc"; then
+if [[ $has_completions == 0 ]]; then
   cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
 
 # zsh-autocomplete can rebuild _comps after precmd. Register at ZLE startup
@@ -155,12 +161,7 @@ if ! command -v fnm >/dev/null; then
   curl -fsSL https://fnm.vercel.app/install -o "$tmp/fnm.sh"
   bash "$tmp/fnm.sh" --install-dir "$FNM_DIR" --skip-shell
 fi
-append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
 node_release=--lts
-
-if ! grep -q 'fnm env ' "$HOME/.zshrc"; then
-  append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
-fi
 
 settings=$(fnm env --shell=bash)
 eval "$settings"
@@ -181,6 +182,54 @@ touch "$HOME/.nirc"
 awk '!/^(defaultAgent|globalAgent)=/ { print }
      END { print "defaultAgent=pnpm"; print "globalAgent=pnpm" }' "$HOME/.nirc" > "$tmp/nirc"
 cat "$tmp/nirc" > "$HOME/.nirc"
+
+profile="$HOME/.linux-stuff-path.sh"
+if [[ -e $profile || -L $profile ]] && ! grep -Fxq '# Managed by linux-stuff' "$profile"; then
+  echo "Refusing to overwrite $profile" >&2
+  exit 1
+fi
+# The installers pass the directories they resolved.
+: "${FNM_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/fnm}" "${PNPM_HOME:=${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+case $FNM_DIR$PNPM_HOME in
+  *[\"\`\$\\]*) echo "FNM_DIR and PNPM_HOME must be plain paths" >&2; exit 1 ;;
+esac
+cat > "$tmp/profile" <<TOOLS
+# Managed by linux-stuff
+export FNM_DIR="\${FNM_DIR:-$FNM_DIR}"
+export PNPM_HOME="\${PNPM_HOME:-$PNPM_HOME}"
+for _linux_stuff_bin in "\$FNM_DIR" "\$FNM_DIR/aliases/default/bin" "\$PNPM_HOME/bin"; do
+  [ -d "\$_linux_stuff_bin" ] || continue
+  case ":\${PATH:-}:" in
+    *":\$_linux_stuff_bin:"*) ;;
+    *) PATH="\${PATH:+\$PATH:}\$_linux_stuff_bin" ;;
+  esac
+done
+unset _linux_stuff_bin
+export PATH
+TOOLS
+if [[ -f $tmp/musl-env ]]; then cat "$tmp/musl-env" >> "$tmp/profile"; fi
+mv -T "$tmp/profile" "$profile"
+load_tools='if [ -r "$HOME/.linux-stuff-path.sh" ]; then . "$HOME/.linux-stuff-path.sh"; fi'
+append_once "$load_tools" "$HOME/.zshenv"
+# Some distributions reset PATH in /etc/zsh/zprofile.
+append_once "$load_tools" "$HOME/.zprofile"
+# Bash reads the first available login file.
+for rc in .bash_profile .bash_login .profile; do
+  if [[ -f $HOME/$rc || $rc == .profile ]]; then
+    append_once "$load_tools" "$HOME/$rc"
+    break
+  fi
+done
+
+# Standalone Alpine setup has no dev profile.
+if [[ ! -v has_fnm && -f $tmp/musl-env ]]; then
+  while IFS= read -r line; do append_once "$line" "$HOME/.zshrc"; done < "$tmp/musl-env"
+  append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
+fi
+if [[ ${has_fnm:-0} == 0 ]] && ! grep -q 'fnm env ' "$HOME/.zshrc"; then
+  append_once 'if [[ -n ${FNM_MULTISHELL_PATH:-} ]]; then path=("${(@)path:#$FNM_MULTISHELL_PATH/bin}"); fi' "$HOME/.zshrc"
+  append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
+fi
 
 admin sh <<'REMOTE_HELPER'
 #!/bin/sh
@@ -221,12 +270,13 @@ echo "Wrote /etc/profile.d/gitRemoteChanger.sh (git-ssh, git-https)"
 REMOTE_HELPER
 
 # Verify a new shell without inheriting this installer's tool paths.
-env -u FNM_MULTISHELL_PATH -u PNPM_HOME PATH=/usr/local/bin:/usr/bin:/bin \
-  zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
-if grep -Fq "[oh-my-zsh] plugin 'F-Sy-H' not found" "$tmp/login.log"; then
-  echo "Check ZSH_CUSTOM and the F-Sy-H entry in ~/.zshrc" >&2
+clean=(env -u FNM_MULTISHELL_PATH -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
+"${clean[@]}" TERM=dumb zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
+if grep -Fq -e "[oh-my-zsh] plugin 'F-Sy-H' not found" -e 'terminfo[' "$tmp/login.log"; then
+  echo "Check the Zsh plugin errors above" >&2
   exit 1
 fi
+"${clean[@]}" zsh -lc 'command -v fnm node npm pnpm ni'
 user=$(id -un)
 admin usermod -s "$SHELL" "$user"
 echo "Installation complete. Open a new Zsh login shell."

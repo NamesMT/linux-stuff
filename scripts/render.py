@@ -10,18 +10,12 @@ def render(path, parts):
             code.append("admin sh <<'REMOTE_HELPER'\n" + helper.rstrip() + "\nREMOTE_HELPER")
         elif part == "fsh":
             helper = (root / "scripts/install-fsh.sh").read_text().rstrip()
-            code.append("""# A custom directory set in .zshrc may differ from the inherited one.
-if ! zsh -lic 'print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1"' \\
-    zsh "$tmp/custom" > "$tmp/probe.log" 2>&1; then
-  cat "$tmp/probe.log" >&2
-  exit 1
-fi
-bash -s -- "$(cat "$tmp/custom")" <<'FSH_INSTALL'
+            code.append("""bash -s -- "$custom" <<'FSH_INSTALL'
 """ + helper + """
 FSH_INSTALL""")
         elif part == "completions":
             hook = (root / "scripts/completions.zsh").read_text()
-            code.append("""if ! grep -Fxq 'add-zle-hook-widget line-init _linux_stuff_completions' "$HOME/.zshrc"; then
+            code.append("""if [[ $has_completions == 0 ]]; then
   cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
 """ + hook + """ZSH_HOOK
 fi""")
@@ -33,6 +27,7 @@ fi""")
 for distro in ("arch", "ubuntu", "alpine"):
     render(f"{distro}/{distro}-node-dev.sh", [
         "header", distro, "zsh", "zasync", "fsh", "completions", "musl" if distro == "alpine" else "fnm",
-        "env", *(["musl-lts"] if distro == "alpine" else []), "tools", "remote", "finish",
+        *(["musl-lts"] if distro == "alpine" else []),
+        "tools", "profile", "env", "remote", "finish",
     ])
 render("alpine/scripts/install-fnm.sh", ["header", "musl", "env"])

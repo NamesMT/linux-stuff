@@ -1,10 +1,11 @@
 # Verify a new shell without inheriting this installer's tool paths.
-env -u FNM_MULTISHELL_PATH -u PNPM_HOME PATH=/usr/local/bin:/usr/bin:/bin \
-  zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
-if grep -Fq "[oh-my-zsh] plugin 'F-Sy-H' not found" "$tmp/login.log"; then
-  echo "Check ZSH_CUSTOM and the F-Sy-H entry in ~/.zshrc" >&2
+clean=(env -u FNM_MULTISHELL_PATH -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
+"${clean[@]}" TERM=dumb zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
+if grep -Fq -e "[oh-my-zsh] plugin 'F-Sy-H' not found" -e 'terminfo[' "$tmp/login.log"; then
+  echo "Check the Zsh plugin errors above" >&2
   exit 1
 fi
+"${clean[@]}" zsh -lc 'command -v fnm node npm pnpm ni'
 user=$(id -un)
 admin usermod -s "$SHELL" "$user"
 echo "Installation complete. Open a new Zsh login shell."

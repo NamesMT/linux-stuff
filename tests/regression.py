@@ -149,11 +149,15 @@ INSTALL
         self.stub("usermod", 'echo "$@" >> "$HOME/accounts"')
         for cmd in ("apk", "apt-get", "pacman", "zsh", "fnm", "wget"):
             self.stub(cmd, "exit 0")
-        self.stub("zsh", """if [[ $1 == -lic ]]; then echo "$HOME/.oh-my-zsh/custom" > "$4"; fi""")
+        self.stub("zsh", """if [[ $1 == -lic ]]; then
+  echo "$HOME/.oh-my-zsh/custom" > "$4/custom"
+  echo "0 0 0" > "$4/hooks"
+  if grep -qs _linux_stuff_completions "$HOME/.zshrc"; then echo "1 1 1" > "$4/hooks"; fi
+fi""")
         self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"
 elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; echo true > "$2/zasync"; fi""")
         self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
-        self.stub("env", """[[ $* == *"zsh -lic"* ]]""")
+        self.stub("env", """[[ $* == *"zsh -lic"* || $* == *"zsh -lc"* ]]""")
         self.stub("curl", """if [[ $2 == */index.json ]]; then
   echo '[{"version":"v26.0.0","lts":"L","files":["linux-x64-musl","linux-arm64-musl"]}]'
 elif [[ $1 == -fsSL && $2 == -o ]]; then
@@ -173,14 +177,59 @@ fi""")
                 self.assertIn("Installation complete", out)
             self.assertEqual((home / "accounts").read_text().splitlines(),
                              [f"-s {self.dir}/zsh developer"] * 2)
-            self.assertEqual((home / ".zshrc").read_text().count("fnm env"), 1)
+            rc = (home / ".zshrc").read_text()
+            self.assertEqual(rc.count("fnm env"), 1)
+            self.assertEqual(rc.count("add-zsh-hook precmd _linux_stuff_completions"), 1)
+            self.assertTrue((home / ".linux-stuff-path.sh").is_file())
+            self.assertIn("linux-stuff-path.sh", (home / ".zshenv").read_text())
             self.assertEqual((home / ".nirc").read_text().count("defaultAgent=pnpm"), 1)
+
+    def _profile_fixture(self):
+        parts = ROOT / "scripts/bootstrap"
+        home = self.dir / ".fnm home"
+        (self.dir / ".bash_profile").touch()
+        code = (parts / "header").read_text() + (parts / "profile").read_text()
+        for _ in range(2):
+            self.shell(code, FNM_DIR=str(home / "fnm"), PNPM_HOME=str(home / "pnpm"))
+        for name in ("fnm/fnm", "fnm/aliases/default/bin/node", "pnpm/bin/pnpm", "pnpm/bin/ni"):
+            tool = home / name
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.touch(mode=0o755)
+        return home
+
+    def test_profile_records_resolved_directories(self):
+        home = self._profile_fixture()
+        self.assertFalse((self.dir / ".profile").exists())
+        for rc in (".bash_profile", ".zshenv", ".zprofile"):
+            self.assertEqual((self.dir / rc).read_text().count("if [ -r"), 1)
+        profile = (self.dir / ".linux-stuff-path.sh").read_text()
+        self.assertIn(f'FNM_DIR="${{FNM_DIR:-{home / "fnm"}}}"', profile)
+        self.assertIn(f'PNPM_HOME="${{PNPM_HOME:-{home / "pnpm"}}}"', profile)
+        # Clean login shells with neither variable exported still find the tools.
+        for shell in ("zsh", "bash"):
+            result = run([shell, "-lc", 'command -v node; command -v pnpm; command -v ni'],
+                         env={"HOME": str(self.dir), "PATH": "/usr/bin:/bin"},
+                         text=True, capture_output=True)
+            self.assertEqual(result.stdout.splitlines()[:2],
+                             [str(home / "fnm/aliases/default/bin/node"), str(home / "pnpm/bin/pnpm")],
+                             result.stderr)
+
+    def test_delegated_zshrc_is_not_duplicated(self):
+        parts = ROOT / "scripts/bootstrap"
+        (self.dir / ".oh-my-zsh").mkdir()
+        (self.dir / ".oh-my-zsh/oh-my-zsh.sh").touch()
+        (self.dir / "config").write_text('omz() { :; }\n_fnm_autoload_hook() { :; }\n')
+        rc = self.dir / ".zshrc"
+        rc.write_text('source "$HOME/config"\n')
+        self.stub("git", 'if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi')
+        self.shell("".join((parts / f).read_text() for f in ("header", "zsh", "env")))
+        self.assertEqual(rc.read_text(), 'source "$HOME/config"\n')
 
     def test_unfinished_shell_setup_starts_over(self):
         omz = self.dir / ".oh-my-zsh"
         zshrc = self.dir / ".zshrc"
         zshrc.write_text("# mine")
-        self.stub("zsh", "exit 0")
+        self.stub("zsh", 'echo "$HOME/.oh-my-zsh/custom" > "$4/custom"; echo "1 0 0" > "$4/hooks"')
         self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi""")
         # Like zsh-in-docker: Oh My Zsh first, then the clones, .zshrc last.
         self.stub("curl", """cat > "$3" <<'INSTALL'

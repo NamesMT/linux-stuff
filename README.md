@@ -67,6 +67,11 @@ If the Zsh setup is interrupted, run the installer again. It starts that step ov
 If you repaired it by hand, delete `~/.oh-my-zsh.unfinished` first.
 On a minimal Alpine installation, install Bash, wget and sudo as root before starting.
 
+For automation, use `zsh -c` rather than an interactive terminal. The dev installers add
+`~/.linux-stuff-path.sh` to Zsh startup and the first Bash login file. It appends fnm, its default
+Node and pnpm to `PATH` without replacing an inherited toolchain or loading plugins.
+To trace a command, use `(set -x; command)` so tracing ends before the prompt redraws.
+
 If Oh My Zsh reports a missing F-Sy-H plugin, run this in the affected Zsh session.
 The helper preserves an incomplete directory as a sibling backup and leaves a readable, nonempty entrypoint alone.
 

@@ -1,0 +1,37 @@
+profile="$HOME/.linux-stuff-path.sh"
+if [[ -e $profile || -L $profile ]] && ! grep -Fxq '# Managed by linux-stuff' "$profile"; then
+  echo "Refusing to overwrite $profile" >&2
+  exit 1
+fi
+# The installers pass the directories they resolved.
+: "${FNM_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/fnm}" "${PNPM_HOME:=${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+case $FNM_DIR$PNPM_HOME in
+  *[\"\`\$\\]*) echo "FNM_DIR and PNPM_HOME must be plain paths" >&2; exit 1 ;;
+esac
+cat > "$tmp/profile" <<TOOLS
+# Managed by linux-stuff
+export FNM_DIR="\${FNM_DIR:-$FNM_DIR}"
+export PNPM_HOME="\${PNPM_HOME:-$PNPM_HOME}"
+for _linux_stuff_bin in "\$FNM_DIR" "\$FNM_DIR/aliases/default/bin" "\$PNPM_HOME/bin"; do
+  [ -d "\$_linux_stuff_bin" ] || continue
+  case ":\${PATH:-}:" in
+    *":\$_linux_stuff_bin:"*) ;;
+    *) PATH="\${PATH:+\$PATH:}\$_linux_stuff_bin" ;;
+  esac
+done
+unset _linux_stuff_bin
+export PATH
+TOOLS
+if [[ -f $tmp/musl-env ]]; then cat "$tmp/musl-env" >> "$tmp/profile"; fi
+mv -T "$tmp/profile" "$profile"
+load_tools='if [ -r "$HOME/.linux-stuff-path.sh" ]; then . "$HOME/.linux-stuff-path.sh"; fi'
+append_once "$load_tools" "$HOME/.zshenv"
+# Some distributions reset PATH in /etc/zsh/zprofile.
+append_once "$load_tools" "$HOME/.zprofile"
+# Bash reads the first available login file.
+for rc in .bash_profile .bash_login .profile; do
+  if [[ -f $HOME/$rc || $rc == .profile ]]; then
+    append_once "$load_tools" "$HOME/$rc"
+    break
+  fi
+done

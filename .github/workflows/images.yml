@@ -33,6 +33,7 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: bash .github/scripts/version.sh
       - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh
           python3 scripts/render.py
           git diff --exit-code
           git ls-files -z '*.sh' | xargs -0 -n1 bash -n

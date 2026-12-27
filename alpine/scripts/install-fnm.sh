@@ -11,7 +11,7 @@ append_once() {
   grep -Fxq -- "$1" "$2" 2>/dev/null || printf '\n%s\n' "$1" >> "$2"
 }
 {
-INSTALL_DIR="$HOME/.local/share/fnm"
+export FNM_DIR="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}"
 
 # Architecture detection: pick the right fnm binary and the matching musl
 # Node.js distribution arch (Alpine is musl-based, so we use `*-musl` builds
@@ -32,21 +32,25 @@ case "$(uname -m)" in
 esac
 export FNM_NODE_DIST_MIRROR=https://unofficial-builds.nodejs.org/download/release
 export FNM_ARCH
-export PATH="$INSTALL_DIR:$PATH"
-if [[ ! -x $INSTALL_DIR/fnm ]]; then
-  mkdir -p "$INSTALL_DIR"
+export PATH="$FNM_DIR:$PATH"
+if [[ ! -x $FNM_DIR/fnm ]]; then
+  mkdir -p "$FNM_DIR"
   wget -O "$tmp/fnm.zip" "https://github.com/Schniz/fnm/releases/latest/download/$FNM_ASSET"
   unzip -q "$tmp/fnm.zip" -d "$tmp"
   binary="$tmp/fnm"
   [[ -f $binary ]] || binary="$tmp/fnmArchive/fnm"
   chmod +x "$binary"
-  mv "$binary" "$INSTALL_DIR/fnm"
+  mv "$binary" "$FNM_DIR/fnm"
 fi
-append_once "export FNM_NODE_DIST_MIRROR=$FNM_NODE_DIST_MIRROR" "$HOME/.zshrc"
-append_once "export FNM_ARCH=$FNM_ARCH" "$HOME/.zshrc"
-append_once 'export PATH="$HOME/.local/share/fnm:$PATH"' "$HOME/.zshrc"
+printf 'export FNM_NODE_DIST_MIRROR=%s\nexport FNM_ARCH=%s\n' "$FNM_NODE_DIST_MIRROR" "$FNM_ARCH" > "$tmp/musl-env"
 
-if ! grep -q 'fnm env ' "$HOME/.zshrc"; then
+# Standalone Alpine setup has no dev profile.
+if [[ ! -v has_fnm && -f $tmp/musl-env ]]; then
+  while IFS= read -r line; do append_once "$line" "$HOME/.zshrc"; done < "$tmp/musl-env"
+  append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
+fi
+if [[ ${has_fnm:-0} == 0 ]] && ! grep -q 'fnm env ' "$HOME/.zshrc"; then
+  append_once 'if [[ -n ${FNM_MULTISHELL_PATH:-} ]]; then path=("${(@)path:#$FNM_MULTISHELL_PATH/bin}"); fi' "$HOME/.zshrc"
   append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
 fi
 } </dev/null

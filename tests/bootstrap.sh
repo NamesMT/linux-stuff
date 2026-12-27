@@ -21,6 +21,15 @@ docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '
   other=$(grep "^untouched:" /etc/passwd)
   for run in 1 2; do
     cat /install | sudo -Hu developer bash
+    for mode in -c -lc -lic; do
+      output=$(sudo -Hu developer env -i HOME=/home/developer TERM=dumb PATH=/usr/local/bin:/usr/bin:/bin \
+        zsh "$mode" "command -v fnm node npm pnpm ni >/dev/null && echo ready" 2>&1) || { echo "$output" >&2; exit 1; }
+      test "$output" = ready || { echo "$output" >&2; exit 1; }
+    done
+    if [ "$1" = alpine ]; then
+      sudo -Hu developer env -i HOME=/home/developer /bin/zsh -c "
+        [[ \$FNM_ARCH == *-musl && \$FNM_NODE_DIST_MIRROR == https://unofficial-builds.nodejs.org/download/release ]]"
+    fi
     grep -Fxq "$other" /etc/passwd || { echo "Unrelated account changed"; exit 1; }
     login=$(grep "^developer:" /etc/passwd | cut -d: -f7)
     test "$login" -ef "$(command -v zsh)" || { echo "Wrong login shell: $login"; exit 1; }

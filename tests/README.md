@@ -43,10 +43,10 @@ Add a `scenario_*` function to `drive.py`, register it in `SCENARIOS`, then asse
 Run from the repository root.
 
 - `python3 tests/static.py` is fast. It runs no installer code and does not reach the network.
-- `python3 tests/regression.py` requires jq and runs offline fixtures for WSL, release selection and retries,
+- `python3 tests/regression.py` requires jq and Zsh and runs offline fixtures for WSL, release selection and retries,
   immutable promotion, missing images, standalone pnpm, musl selection and installer failures.
 - `bash tests/bootstrap.sh arch` installs twice as a non-root user in a disposable container,
-  verifies the other account and switches Node versions. Repeat with ubuntu and alpine.
+  checks quiet `TERM=dumb` startup, verifies the other account and switches Node versions. Repeat with ubuntu and alpine.
 - `bash tests/images.sh` checks every local Bake candidate for DISTRO and PNPM_VERSION.
   It runs the PTY suite on both dev variants and verifies LTS Node, npm, ni and AWS help where applicable.
 - For a cold and warm comparison use a fresh Buildx builder and time two identical
