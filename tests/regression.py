@@ -2,9 +2,17 @@
 from pathlib import Path
 from subprocess import run
 from tempfile import TemporaryDirectory
+import os
+import pty
+import select
 import unittest
 
 ROOT = Path.cwd()
+PARTS = ROOT / "scripts/bootstrap"
+
+
+def fragments(*names):
+    return "\n".join((PARTS / name).read_text() for name in names) + "\n"
 
 
 class Regression(unittest.TestCase):
@@ -26,7 +34,7 @@ class Regression(unittest.TestCase):
         return result.stdout
 
     def test_zasync_cache(self):
-        script = (ROOT / "scripts/bootstrap/zasync").read_text()
+        script = (PARTS / "zasync").read_text()
         cache = self.dir / "cache"
         dest = cache / "zsh/zasync"
         self.stub("git", "exit 1")
@@ -106,8 +114,7 @@ class Regression(unittest.TestCase):
             dest = self.dir / ".local/share/fnm"
             dest.mkdir(parents=True, exist_ok=True)
             (self.dir / ".local-fnm").replace(dest / "fnm")
-            parts = ROOT / "scripts/bootstrap"
-            self.shell((parts/"header").read_text() + (parts/"musl").read_text() +
+            self.shell(fragments("header", "musl") +
                        f'test "$FNM_ARCH" = "{arch}" && test -n "$FNM_NODE_DIST_MIRROR"')
 
     def test_available_musl_lts(self):
@@ -119,7 +126,7 @@ class Regression(unittest.TestCase):
   {"version":"v26.10.0","lts":"L","files":["linux-x64-musl"]}
 ]
 JSON""")
-        script = (ROOT / "scripts/bootstrap/musl-lts").read_text()
+        script = (PARTS / "musl-lts").read_text()
         code = 'set -eu -o pipefail\nFNM_NODE_DIST_MIRROR=fixture\n' + script + 'echo "$node_release"'
         self.assertEqual(self.shell(code, FNM_ARCH="x64-musl").strip(), "v26.10.0")
         self.assertEqual(self.shell(code, FNM_ARCH="arm64-musl").strip(), "v26.11.0")
@@ -129,13 +136,13 @@ JSON""")
         self.stub("fnm", "exit 0")
         self.stub("curl", """if [[ $FAIL == curl ]]; then exit 22; fi
 cat > "$4" <<'INSTALL'
+[[ $PNPM_NO_MODIFY_PATH == 1 ]] || exit 1
 mkdir -p "$PNPM_HOME/bin"
 printf '#!/bin/bash\\n[[ $FAIL != pnpm ]]\\n' > "$PNPM_HOME/bin/pnpm"
 chmod +x "$PNPM_HOME/bin/pnpm"
 INSTALL
 """)
-        parts = ROOT / "scripts/bootstrap"
-        code = (parts/"header").read_text() + "node_release=--lts\n" + (parts/"tools").read_text() + "echo done"
+        code = fragments("header") + "node_release=--lts\n" + fragments("tools") + "echo done"
         for failure in ("curl", "pnpm"):
             self.assertNotIn("done", self.shell(code, False, FAIL=failure))
         for _ in range(2):
@@ -149,11 +156,7 @@ INSTALL
         self.stub("usermod", 'echo "$@" >> "$HOME/accounts"')
         for cmd in ("apk", "apt-get", "pacman", "zsh", "fnm", "wget"):
             self.stub(cmd, "exit 0")
-        self.stub("zsh", """if [[ $1 == -lic ]]; then
-  echo "$HOME/.oh-my-zsh/custom" > "$4/custom"
-  echo "0 0 0" > "$4/hooks"
-  if grep -qs _linux_stuff_completions "$HOME/.zshrc"; then echo "1 1 1" > "$4/hooks"; fi
-fi""")
+        self.stub("zsh", """if [[ $1 == -lic ]]; then echo "0 $HOME/.oh-my-zsh/custom" > "$4/probe"; fi""")
         self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"
 elif [[ $3 == checkout ]]; then echo true > "$2/F-Sy-H.plugin.zsh"; echo true > "$2/zasync"; fi""")
         self.stub("unzip", 'cp "$HOME/fnm" "$4/fnm"')
@@ -177,74 +180,160 @@ fi""")
                 self.assertIn("Installation complete", out)
             self.assertEqual((home / "accounts").read_text().splitlines(),
                              [f"-s {self.dir}/zsh developer"] * 2)
-            rc = (home / ".zshrc").read_text()
-            self.assertEqual(rc.count("fnm env"), 1)
-            self.assertEqual(rc.count("add-zsh-hook precmd _linux_stuff_completions"), 1)
-            self.assertTrue((home / ".linux-stuff-path.sh").is_file())
-            self.assertIn("linux-stuff-path.sh", (home / ".zshenv").read_text())
+            for name in (".zshrc", ".zshenv", ".zprofile", ".profile"):
+                self.assertEqual((home / name).read_text().count("then . "), 1, name)
+            self.assertEqual((home / ".linux-stuff.zsh").read_text(), (ROOT / "scripts/interactive.zsh").read_text())
+            self.assertEqual("FNM_ARCH" in (home / ".linux-stuff-path.sh").read_text(), distro == "alpine")
             self.assertEqual((home / ".nirc").read_text().count("defaultAgent=pnpm"), 1)
 
-    def _profile_fixture(self):
-        parts = ROOT / "scripts/bootstrap"
-        home = self.dir / ".fnm home"
+    def install_profile(self):
+        """Tools in unusual directories, known only to the installer."""
+        tools = self.dir / "my tools"
+        self.stub("fnm", "exit 0")
+        for name in ("fnm/fnm", "pnpm/bin/pnpm", "pnpm/bin/ni", "fnm/aliases/default/bin/node", "fnm/aliases/default/bin/pnpm"):
+            path = tools / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch(mode=0o755)
         (self.dir / ".bash_profile").touch()
-        code = (parts / "header").read_text() + (parts / "profile").read_text()
+        hook = f'cp "{ROOT}/scripts/interactive.zsh" "$tmp/interactive.zsh"\n'
         for _ in range(2):
-            self.shell(code, FNM_DIR=str(home / "fnm"), PNPM_HOME=str(home / "pnpm"))
-        for name in ("fnm/fnm", "fnm/aliases/default/bin/node", "pnpm/bin/pnpm", "pnpm/bin/ni"):
-            tool = home / name
-            tool.parent.mkdir(parents=True, exist_ok=True)
-            tool.touch(mode=0o755)
-        return home
+            self.shell(fragments("header") + hook + fragments("profile"),
+                       FNM_DIR=str(tools / "fnm"), PNPM_HOME=str(tools / "pnpm"))
+        return [str(tools / name) for name in ("fnm", "pnpm/bin", "fnm/aliases/default/bin")]
 
-    def test_profile_records_resolved_directories(self):
-        home = self._profile_fixture()
+    def clean(self, *command, path="/usr/bin:/bin", **env):
+        result = run(command, env={"HOME": str(self.dir), "PATH": path, **env}, text=True, capture_output=True)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return result.stdout.strip()
+
+    def test_profile_finds_recorded_tools(self):
+        managed = self.install_profile()
         self.assertFalse((self.dir / ".profile").exists())
-        for rc in (".bash_profile", ".zshenv", ".zprofile"):
-            self.assertEqual((self.dir / rc).read_text().count("if [ -r"), 1)
-        profile = (self.dir / ".linux-stuff-path.sh").read_text()
-        self.assertIn(f'FNM_DIR="${{FNM_DIR:-{home / "fnm"}}}"', profile)
-        self.assertIn(f'PNPM_HOME="${{PNPM_HOME:-{home / "pnpm"}}}"', profile)
-        # Clean login shells with neither variable exported still find the tools.
-        for shell in ("zsh", "bash"):
-            result = run([shell, "-lc", 'command -v node; command -v pnpm; command -v ni'],
-                         env={"HOME": str(self.dir), "PATH": "/usr/bin:/bin"},
-                         text=True, capture_output=True)
-            self.assertEqual(result.stdout.splitlines()[:2],
-                             [str(home / "fnm/aliases/default/bin/node"), str(home / "pnpm/bin/pnpm")],
-                             result.stderr)
+        for shell in (("zsh", "-c"), ("zsh", "-lc"), ("bash", "-lc")):
+            # The caller's toolchain stays first, and nesting adds nothing.
+            for command in ('echo "$PATH"', f'{shell[0]} {shell[1]} \'echo "$PATH"\''):
+                path = self.clean(*shell, command, path="/caller/bin:/usr/bin:/bin").split(":")
+                self.assertEqual(path[0], "/caller/bin")
+                self.assertEqual([entry for entry in path if entry in managed], managed)
+
+    def test_profile_keeps_a_foreign_file(self):
+        foreign = self.dir / ".linux-stuff.zsh"
+        foreign.write_text("mine")
+        self.shell(fragments("header") + 'touch "$tmp/interactive.zsh"\n' + fragments("profile"), False,
+                   FNM_DIR="/fnm")
+        self.assertEqual(foreign.read_text(), "mine")
+        self.assertFalse((self.dir / ".linux-stuff-path.sh").exists())
+
+    def test_interactive_path(self):
+        managed = self.install_profile()
+        self.stub("my tools/fnm/fnm", """dir=$(mktemp -d "$HOME/fnm_multishells.XXXX")/fnm_multishells/1
+mkdir -p "$dir/bin"; touch "$dir/bin/pnpm"; chmod +x "$dir/bin/pnpm"
+echo "export FNM_MULTISHELL_PATH=$dir PATH=$dir/bin:\\$PATH; _fnm_autoload_hook() { :; }" """)
+        # An old installation, or a delegated .zshrc, that already loads fnm.
+        rc = (self.dir / ".zshrc").read_text()
+        for shells, prefix in ((2, ""), (4, 'eval "$(fnm env)"\n')):
+            (self.dir / ".zshrc").write_text(prefix + rc)
+            path = self.clean("zsh", "-ic", "zsh -ic 'echo $PATH'", path="/usr/bin:/bin:/usr/bin").split(":")
+            self.assertEqual(path[0], managed[1])
+            self.assertEqual(sum("fnm_multishells" in entry for entry in path), 1, path)
+            self.assertEqual(len(path), len(set(path)))
+            self.assertEqual(len(list(self.dir.glob("fnm_multishells.*"))), shells)
+
+    def test_trace_skips_the_prompt(self):
+        (self.dir / ".zshrc").write_text(f"""PROMPT='READY%# '
+setopt prompt_subst
+precmd() {{ : prompt-noise; }}
+greet() {{ : inside-greet; }}
+source "{ROOT}/scripts/interactive.zsh"
+source "{ROOT}/scripts/interactive.zsh"
+""")
+        pid, tty = pty.fork()
+        if pid == 0:
+            os.execvpe("zsh", ["zsh", "-i"], {"HOME": str(self.dir), "PATH": "/usr/bin:/bin", "TERM": "xterm"})
+
+        def send(line):
+            if line:
+                os.write(tty, line.encode() + b"\r")
+            out = b""
+            while not (out.count(b"READY") and not select.select([tty], [], [], 0.3)[0]):
+                self.assertTrue(select.select([tty], [], [], 10)[0], out)
+                out += os.read(tty, 65536)
+            return out.decode()
+
+        try:
+            send("")
+            send("set -x")
+            out = send("greet; false")
+            self.assertIn("inside-greet", out)
+            self.assertNotIn("prompt-noise", out)
+            self.assertIn("status=1", send("echo status=$?"))
+            self.assertIn("prompt-noise", send("precmd"))  # Called by the user, so traced.
+            send("set +x")
+            self.assertNotIn("inside-greet", send("greet"))
+        finally:
+            os.close(tty)
+            os.waitpid(pid, 0)
+
+    def test_final_check(self):
+        self.stub("env", 'echo "$NOISE"; [[ $* == *"$BROKEN"* ]] && exit 1; [[ $* == *"-u FNM_DIR -u PNPM_HOME"* ]]')
+        self.stub("sudo", "exit 0")
+        self.stub("usermod", "exit 0")  # The suite may run as root.
+        code = fragments("header", "finish")
+        self.shell(code, SHELL="zsh", NOISE="", BROKEN="none")
+        for noise in ("init:39: terminfo[kcbt]: parameter not set", "[oh-my-zsh] plugin 'F-Sy-H' not found"):
+            self.shell(code, False, SHELL="zsh", NOISE=noise, BROKEN="none")
+        for broken in ("zsh -lic", "zsh -lc"):
+            self.shell(code, False, SHELL="zsh", NOISE="", BROKEN=broken)
+
+    def test_standalone_fnm(self):
+        self.stub("uname", "echo x86_64")
+        self.stub("wget", "exit 0")
+        self.stub("unzip", 'touch "$4/fnm"')
+        code = (ROOT / "alpine/scripts/install-fnm.sh").read_text()
+        self.shell(code, FNM_DIR=str(self.dir / "custom"))
+        self.assertEqual(self.clean("zsh", "-c", 'command -v fnm; echo $FNM_ARCH').splitlines(),
+                         [str(self.dir / "custom/fnm"), "x64-musl"])
 
     def test_delegated_zshrc_is_not_duplicated(self):
-        parts = ROOT / "scripts/bootstrap"
-        (self.dir / ".oh-my-zsh").mkdir()
-        (self.dir / ".oh-my-zsh/oh-my-zsh.sh").touch()
-        (self.dir / "config").write_text('omz() { :; }\n_fnm_autoload_hook() { :; }\n')
+        omz = self.dir / ".oh-my-zsh"
+        omz.mkdir()
+        (omz / "oh-my-zsh.sh").touch()
+        (self.dir / "config").write_text('omz() { :; }\nZSH_CUSTOM="$HOME/my custom"\n')
         rc = self.dir / ".zshrc"
         rc.write_text('source "$HOME/config"\n')
         self.stub("git", 'if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi')
-        self.shell("".join((parts / f).read_text() for f in ("header", "zsh", "env")))
+        self.shell(fragments("header", "omz", "zsh", "autocomplete"))
         self.assertEqual(rc.read_text(), 'source "$HOME/config"\n')
+        self.assertTrue((self.dir / "my custom/plugins/zsh-autocomplete/.git").is_dir())
+        # A comment is not a configuration.
+        rc.write_text("# source oh-my-zsh.sh\n")
+        self.shell(fragments("header", "omz", "zsh"))
+        self.assertIn('\nsource "$HOME/.oh-my-zsh/oh-my-zsh.sh"\n', rc.read_text())
+        # Not loaded for an automated shell, but still configured.
+        rc.write_text("return\nsource ~/.oh-my-zsh/oh-my-zsh.sh\n")
+        self.shell(fragments("header", "omz", "zsh"))
+        self.assertEqual(rc.read_text().count("oh-my-zsh.sh"), 1)
 
     def test_unfinished_shell_setup_starts_over(self):
         omz = self.dir / ".oh-my-zsh"
         zshrc = self.dir / ".zshrc"
         zshrc.write_text("# mine")
-        self.stub("zsh", 'echo "$HOME/.oh-my-zsh/custom" > "$4/custom"; echo "1 0 0" > "$4/hooks"')
-        self.stub("git", """if [[ $1 == init ]]; then mkdir -p "$3/.git"; fi""")
+        self.stub("zsh", 'echo "1 $HOME/.oh-my-zsh/custom" > "$4/probe"')
+        self.stub("locale", "echo C.utf8")
         # Like zsh-in-docker: Oh My Zsh first, then the clones, .zshrc last.
         self.stub("curl", """cat > "$3" <<'INSTALL'
 set -e
 mkdir "$HOME/.oh-my-zsh"
-touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+[ "$FAIL" = download ] || touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"
 echo "# stock" > "$HOME/.zshrc"
 [ "$FAIL" != clone ]
-echo "# full" > "$HOME/.zshrc"
+echo "LANG='en_US.UTF-8' TERM=$TERM" > "$HOME/.zshrc"
 INSTALL""")
-        parts = ROOT / "scripts/bootstrap"
-        code = (parts/"header").read_text() + (parts/"zsh").read_text() + "\necho done"
-        self.assertNotIn("done", self.shell(code, False, FAIL="clone"))
-        self.shell(code, FAIL="")
-        self.assertIn("# full", zshrc.read_text())
+        code = fragments("header", "omz", "zsh") + "echo done"
+        for failure in ("clone", "download"):
+            self.assertNotIn("done", self.shell(code, False, FAIL=failure))
+        self.shell(code, FAIL="", TERM="dumb")
+        self.assertEqual(zshrc.read_text().splitlines()[0], "LANG='C.UTF-8' TERM=${TERM:-}")
         self.assertFalse((self.dir / ".oh-my-zsh.unfinished").exists())
         backups = [path.read_text() for path in self.dir.glob(".zshrc.backup.*")]
         self.assertIn("# mine", backups)

@@ -13,12 +13,9 @@ def render(path, parts):
             code.append("""bash -s -- "$custom" <<'FSH_INSTALL'
 """ + helper + """
 FSH_INSTALL""")
-        elif part == "completions":
-            hook = (root / "scripts/completions.zsh").read_text()
-            code.append("""if [[ $has_completions == 0 ]]; then
-  cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
-""" + hook + """ZSH_HOOK
-fi""")
+        elif part == "interactive":
+            hook = (root / "scripts/interactive.zsh").read_text()
+            code.append("cat > \"$tmp/interactive.zsh\" <<'INTERACTIVE'\n" + hook + "INTERACTIVE")
         else:
             code.append((root / "scripts/bootstrap" / part).read_text().rstrip())
     # Keep child commands from consuming the rest of a piped installer.
@@ -26,8 +23,8 @@ fi""")
 
 for distro in ("arch", "ubuntu", "alpine"):
     render(f"{distro}/{distro}-node-dev.sh", [
-        "header", distro, "zsh", "zasync", "fsh", "completions", "musl" if distro == "alpine" else "fnm",
-        *(["musl-lts"] if distro == "alpine" else []),
-        "tools", "profile", "env", "remote", "finish",
+        "header", distro, "omz", "zsh", "autocomplete", "zasync", "fsh",
+        *(["musl", "musl-lts"] if distro == "alpine" else ["fnm"]),
+        "tools", "interactive", "profile", "remote", "finish",
     ])
-render("alpine/scripts/install-fnm.sh", ["header", "musl", "env"])
+render("alpine/scripts/install-fnm.sh", ["header", "musl", "interactive", "profile"])

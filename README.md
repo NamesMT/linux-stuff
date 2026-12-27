@@ -67,10 +67,16 @@ If the Zsh setup is interrupted, run the installer again. It starts that step ov
 If you repaired it by hand, delete `~/.oh-my-zsh.unfinished` first.
 On a minimal Alpine installation, install Bash, wget and sudo as root before starting.
 
-For automation, use `zsh -c` rather than an interactive terminal. The dev installers add
-`~/.linux-stuff-path.sh` to Zsh startup and the first Bash login file. It appends fnm, its default
-Node and pnpm to `PATH` without replacing an inherited toolchain or loading plugins.
-To trace a command, use `(set -x; command)` so tracing ends before the prompt redraws.
+The dev installers add one line to each startup file and keep the rest in two files that a rerun updates:
+
+- `~/.linux-stuff-path.sh`, for every Zsh and for Bash login shells, appends fnm, pnpm and the default Node
+  to `PATH`. Tools already on `PATH` keep priority.
+- `~/.linux-stuff.zsh`, for interactive Zsh, loads fnm, puts the standalone pnpm first and restores the Node and
+  Yarn completions. It also keeps prompt and plugin internals out of `set -x`. While tracing, `$pipestatus` and
+  your own `DEBUG` trap are not preserved.
+
+If you manage `~/.zshrc` with a dotfiles tool, keep its `.linux-stuff.zsh` line at the end.
+For automation, prefer `zsh -c` or `bash -lc`. A plain `bash -c` reads no startup file.
 
 If Oh My Zsh reports a missing F-Sy-H plugin, run this in the affected Zsh session.
 The helper preserves an incomplete directory as a sibling backup and leaves a readable, nonempty entrypoint alone.
@@ -98,6 +104,7 @@ wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/alpine-no
 ```sh
 wget https://raw.githubusercontent.com/NamesMT/linux-stuff/main/alpine/scripts/install-fnm.sh -O- | bash
 ```
+This adds the same two files.
 
 ##### Install Docker
 

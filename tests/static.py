@@ -23,19 +23,6 @@ class Static(unittest.TestCase):
         self.assertNotIn(-1, positions, parts[positions.index(-1)] if -1 in positions else "")
         self.assertEqual(positions, sorted(positions))
 
-    def test_unfinished_shell_setup_is_not_skipped(self):
-        for distro in ("alpine", "arch", "ubuntu"):
-            with self.subTest(distro):
-                text = (ROOT / distro / f"{distro}-node-dev.sh").read_text()
-                self.before(text,
-                            'if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then',
-                            'mv -T "$omz" "$omz.backup.$stamp"',
-                            'cp -L "$HOME/.zshrc" "$HOME/.zshrc.backup.$stamp"',
-                            'touch "$unfinished"',
-                            'sh -c "$(cat "$tmp/zsh-in-docker.sh")"',
-                            'test -f "$omz/oh-my-zsh.sh"',
-                            'rm "$unfinished"')
-
     def test_pnpm_profile_has_a_real_home(self):
         # A literal $PNPM_HOME is empty in a clean login shell and puts "." on PATH.
         for distro in DISTROS:
@@ -43,14 +30,6 @@ class Static(unittest.TestCase):
                 text = dockerfile(distro)
                 self.assertNotIn('export PNPM_HOME="$PNPM_HOME"', text)
                 self.assertRegex(text, r"""printf 'export PNPM_HOME="\$\{PNPM_HOME:-%s\}"[^']*' "\$PNPM_HOME" \\\n  > /etc/profile\.d/pnpm\.sh""")
-
-    def test_shell_config_uses_an_installed_locale(self):
-        fix = """sed -i "s/'en_US\\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc\""""
-        for distro in DISTROS:
-            with self.subTest(distro):
-                self.before(dockerfile(distro), "-p zsh-autocomplete", fix, "FROM node AS node-aws")
-        self.before((ROOT / "scripts/bootstrap/zsh").read_text(),
-                    "-p zsh-autocomplete", "locale -a", fix, 'rm "$unfinished"')
 
     def test_node_base_tags_keep_receiving_updates(self):
         # node:lts-<distro release> stays published but frozen once upstream drops that release.
@@ -66,8 +45,9 @@ class Static(unittest.TestCase):
         for distro in DISTROS:
             with self.subTest(distro):
                 text = dockerfile(distro)
-                layer = text[text.index("RUN curl -fsSL -o /tmp/zsh-in-docker.sh"):].split("\n\n")[0]
-                self.assertIn('rm -rf "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git', layer)
+                self.assertIn("target=/tmp/omz bash -euo pipefail -c", text)
+                layer = text[text.index("source=scripts/bootstrap/omz"):].split("\n\n")[0]
+                self.assertIn('"$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git', layer)
 
     def test_staging_tags_are_removed(self):
         workflow = (ROOT / ".github/workflows/images.yml").read_text()

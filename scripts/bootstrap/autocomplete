@@ -1,0 +1,11 @@
+# Shared by the host installers and the image builds. AGENTS.md explains the pin.
+plugin="${custom:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autocomplete"
+pin=750cf53b56a2484ae2a3ab8892098d29b2755174
+if [[ ! -d $plugin/.git ]]; then
+  [[ ! -e $plugin ]] || { echo "Inspect existing $plugin" >&2; exit 1; }
+  git init -q "$plugin"
+fi
+if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
+  git -C "$plugin" fetch -q --depth=1 https://github.com/marlonrichert/zsh-autocomplete.git "$pin"
+fi
+git -C "$plugin" checkout -q --detach "$pin"

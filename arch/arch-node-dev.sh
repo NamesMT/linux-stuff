@@ -13,6 +13,32 @@ append_once() {
 {
 admin pacman -S --needed --noconfirm zip unzip jq sudo git less zsh curl wget
 
+# Shared by the host installers and the image builds. Expects $tmp.
+install_omz() {
+  curl -fsSL -o "$tmp/zsh-in-docker.sh" \
+    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
+  # It expands $TERM while writing .zshrc. Pass the expansion itself, not this terminal.
+  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
+    -x \
+    -t https://github.com/spaceship-prompt/spaceship-prompt \
+    -a 'SPACESHIP_USER_SHOW=false' \
+    -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
+    -p command-not-found \
+    -p git \
+    -p z \
+    -p https://github.com/zsh-users/zsh-autosuggestions \
+    -p https://github.com/zsh-users/zsh-completions \
+    -p F-Sy-H \
+    -p zsh-autocomplete
+  test -s "$HOME/.zshrc"
+  test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+  # It also hardcodes en_US.UTF-8. Keep it only where that locale exists.
+  # No grep -q: with pipefail, its early exit would read as a missing locale.
+  if ! locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' >/dev/null; then
+    sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
+  fi
+}
+
 # This marker outlives a failed setup, so a rerun starts it over instead of skipping it.
 omz="$HOME/.oh-my-zsh"
 unfinished="$HOME/.oh-my-zsh.unfinished"
@@ -28,60 +54,36 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
     echo "Saved previous Zsh configuration at $HOME/.zshrc.backup.$stamp"
   fi
   touch "$unfinished"
-  curl -fsSL -o "$tmp/zsh-in-docker.sh" \
-    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
-  # Pass the literal expansion through the installer's unquoted heredoc.
-  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
-    -x \
-    -t https://github.com/spaceship-prompt/spaceship-prompt \
-    -a 'SPACESHIP_USER_SHOW=false' \
-    -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
-    -p command-not-found \
-    -p git \
-    -p z \
-    -p https://github.com/zsh-users/zsh-autosuggestions \
-    -p https://github.com/zsh-users/zsh-completions \
-    -p F-Sy-H \
-    -p zsh-autocomplete
-  test -s "$HOME/.zshrc"
-  test -f "$omz/oh-my-zsh.sh"
-  # zsh-in-docker hardcodes en_US.UTF-8. Keep it only where that locale exists.
-  # No grep -q: with pipefail, its early exit would read as a missing locale.
-  if ! locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' >/dev/null; then
-    sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
-  fi
+  install_omz
   rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
 SHELL=$(command -v zsh)
 export SHELL
-# Read the effective configuration once, including files sourced by .zshrc.
-if ! zsh -lic '
-  print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/custom" || exit 1
-  print -r -- ${+functions[omz]} ${+functions[_linux_stuff_completions]} ${+functions[_fnm_autoload_hook]} > "$1/hooks"
+# Ask the loaded configuration, because .zshrc may only source other files.
+if ! TERM=xterm-256color zsh -lic '
+  print -r -- ${+functions[omz]} "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/probe"
 ' zsh "$tmp" > "$tmp/probe.log" 2>&1; then
   cat "$tmp/probe.log" >&2
   exit 1
 fi
-read -r has_omz has_completions has_fnm < "$tmp/hooks"
-custom=$(cat "$tmp/custom")
+read -r has_omz custom < "$tmp/probe"
 [[ $custom == /* ]] || { echo "Expected an absolute ZSH_CUSTOM path" >&2; exit 1; }
-if [[ $has_omz == 0 ]]; then
+if [[ $has_omz == 0 ]] && ! grep -Eq '^[^#]*oh-my-zsh\.sh' "$HOME/.zshrc"; then
   append_once 'source "$HOME/.oh-my-zsh/oh-my-zsh.sh"' "$HOME/.zshrc"
 fi
-plugin="$custom/plugins/zsh-autocomplete"
+
+# Shared by the host installers and the image builds. AGENTS.md explains the pin.
+plugin="${custom:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autocomplete"
 pin=750cf53b56a2484ae2a3ab8892098d29b2755174
 if [[ ! -d $plugin/.git ]]; then
-  git init -q "$tmp/plugin"
-  git -C "$tmp/plugin" remote add origin https://github.com/marlonrichert/zsh-autocomplete.git
-  mkdir -p "${plugin%/*}"
   [[ ! -e $plugin ]] || { echo "Inspect existing $plugin" >&2; exit 1; }
-  mv "$tmp/plugin" "$plugin"
+  git init -q "$plugin"
 fi
 if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
-  git -C "$plugin" fetch --depth=1 origin "$pin"
+  git -C "$plugin" fetch -q --depth=1 https://github.com/marlonrichert/zsh-autocomplete.git "$pin"
 fi
-git -C "$plugin" checkout -q "$pin"
+git -C "$plugin" checkout -q --detach "$pin"
 
 # Match Functions/Init/.autocomplete__async in the pinned zsh-autocomplete.
 # Populate a fresh cache during installation so first use works offline.
@@ -128,8 +130,49 @@ install_fsh() {
 install_fsh "${1:-}" </dev/null
 FSH_INSTALL
 
-if [[ $has_completions == 0 ]]; then
-  cat >> "$HOME/.zshrc" <<'ZSH_HOOK'
+export FNM_DIR="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}"
+export PATH="$FNM_DIR:$PATH"
+if ! command -v fnm >/dev/null; then
+  curl -fsSL https://fnm.vercel.app/install -o "$tmp/fnm.sh"
+  bash "$tmp/fnm.sh" --install-dir "$FNM_DIR" --skip-shell
+fi
+node_release=--lts
+
+settings=$(fnm env --shell=bash)
+eval "$settings"
+fnm install "$node_release" --use
+export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+if [[ ! -x $PNPM_HOME/bin/pnpm ]]; then
+  curl -fsSL https://get.pnpm.io/install.sh -o "$tmp/pnpm.sh"
+  # .linux-stuff.zsh owns PATH, so .zshrc needs no pnpm block.
+  PNPM_NO_MODIFY_PATH=1 bash "$tmp/pnpm.sh"
+fi
+export PATH="$PNPM_HOME/bin:$PATH"
+test -x "$PNPM_HOME/bin/pnpm"
+pnpm i -g @antfu/ni
+touch "$HOME/.nirc"
+awk '!/^(defaultAgent|globalAgent)=/ { print }
+     END { print "defaultAgent=pnpm"; print "globalAgent=pnpm" }' "$HOME/.nirc" > "$tmp/nirc"
+cat "$tmp/nirc" > "$HOME/.nirc"
+
+cat > "$tmp/interactive.zsh" <<'INTERACTIVE'
+# Managed by linux-stuff
+# Load after Oh My Zsh. Hosts source this file; image builds append it to .zshrc.
+typeset -gU path PATH
+if (( $+commands[fnm] && ! $+functions[_fnm_autoload_hook] )); then
+  eval "$(fnm env --use-on-cd --shell=zsh)"
+fi
+() {
+  emulate -L zsh -o extendedglob
+  # Nested shells inherit the parent's multishell directory. Keep only this shell's.
+  if [[ -n ${FNM_MULTISHELL_PATH-} ]]; then
+    path=("${(@)path:#(*/fnm_multishells/*~$FNM_MULTISHELL_PATH/bin)}")
+  fi
+  # A pnpm installed in the active Node must not hide the standalone one.
+  if [[ -n ${PNPM_HOME-} && -d $PNPM_HOME/bin ]]; then
+    path=("$PNPM_HOME/bin" "${(@)path:#$PNPM_HOME/bin}")
+  fi
+}
 
 # zsh-autocomplete can rebuild _comps after precmd. Register at ZLE startup
 # after its deferred compinit and restore only missing mappings on later lines.
@@ -148,56 +191,44 @@ _linux_stuff_completions() {
   done
   return 0
 }
-autoload -Uz add-zle-hook-widget
+autoload -Uz add-zle-hook-widget add-zsh-hook
 add-zle-hook-widget line-init _linux_stuff_completions
-autoload -Uz add-zsh-hook
 add-zsh-hook precmd _linux_stuff_completions
-ZSH_HOOK
-fi
 
-export FNM_DIR="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}"
-export PATH="$FNM_DIR:$PATH"
-if ! command -v fnm >/dev/null; then
-  curl -fsSL https://fnm.vercel.app/install -o "$tmp/fnm.sh"
-  bash "$tmp/fnm.sh" --install-dir "$FNM_DIR" --skip-shell
+# Pause `set -x` while the prompt and line editor run, so only commands are traced.
+# zsh restores XTRACE when a function returns, so a hook cannot switch it.
+# PROMPT_EOL_MARK expands before precmd, and a DEBUG trap runs outside any function.
+# Oh My Zsh sets prompt_subst. Never set it here: it would execute text in plain prompts.
+if [[ -o prompt_subst ]] && (( ! $+functions[_linux_stuff_xtrace_resume] )); then
+  zmodload zsh/parameter
+  typeset -gi _linux_stuff_xtrace=0
+  PROMPT_EOL_MARK="${PROMPT_EOL_MARK-%B%S%#%s%b}"'${${${options[xtrace]:#off}:+${_linux_stuff_xtrace::=1}${options[xtrace]::=off}}:#*}'
+  _linux_stuff_xtrace_resume() {
+    (( _linux_stuff_xtrace )) || return 0
+    setopt localoptions no_local_traps
+    _linux_stuff_xtrace=0
+    trap '(( $#funcstack )) || { trap - DEBUG; setopt xtrace }' DEBUG
+  }
+  add-zsh-hook preexec _linux_stuff_xtrace_resume
 fi
-node_release=--lts
+INTERACTIVE
 
-settings=$(fnm env --shell=bash)
-eval "$settings"
-fnm install "$node_release" --use
-export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
-if [[ ! -x $PNPM_HOME/bin/pnpm ]]; then
-  curl -fsSL https://get.pnpm.io/install.sh -o "$tmp/pnpm.sh"
-  bash "$tmp/pnpm.sh"
-fi
-export PATH="$PNPM_HOME/bin:$PATH"
-test -x "$PNPM_HOME/bin/pnpm"
-if ! grep -q 'export PNPM_HOME=' "$HOME/.zshrc"; then
-  append_once 'export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"' "$HOME/.zshrc"
-fi
-append_once 'case ":$PATH:" in *":$PNPM_HOME/bin:"*) ;; *) export PATH="$PNPM_HOME/bin:$PATH" ;; esac' "$HOME/.zshrc"
-pnpm i -g @antfu/ni
-touch "$HOME/.nirc"
-awk '!/^(defaultAgent|globalAgent)=/ { print }
-     END { print "defaultAgent=pnpm"; print "globalAgent=pnpm" }' "$HOME/.nirc" > "$tmp/nirc"
-cat "$tmp/nirc" > "$HOME/.nirc"
-
-profile="$HOME/.linux-stuff-path.sh"
-if [[ -e $profile || -L $profile ]] && ! grep -Fxq '# Managed by linux-stuff' "$profile"; then
-  echo "Refusing to overwrite $profile" >&2
-  exit 1
-fi
-# The installers pass the directories they resolved.
-: "${FNM_DIR:=${XDG_DATA_HOME:-$HOME/.local/share}/fnm}" "${PNPM_HOME:=${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
+# Startup files get one loader line each. Reruns update only the files behind them.
+for file in "$HOME/.linux-stuff-path.sh" "$HOME/.linux-stuff.zsh"; do
+  if [[ -e $file || -L $file ]] && ! grep -Fxq '# Managed by linux-stuff' "$file"; then
+    echo "Refusing to overwrite $file" >&2
+    exit 1
+  fi
+done
+PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
 case $FNM_DIR$PNPM_HOME in
   *[\"\`\$\\]*) echo "FNM_DIR and PNPM_HOME must be plain paths" >&2; exit 1 ;;
 esac
-cat > "$tmp/profile" <<TOOLS
+cat > "$tmp/path.sh" <<TOOLS
 # Managed by linux-stuff
 export FNM_DIR="\${FNM_DIR:-$FNM_DIR}"
 export PNPM_HOME="\${PNPM_HOME:-$PNPM_HOME}"
-for _linux_stuff_bin in "\$FNM_DIR" "\$FNM_DIR/aliases/default/bin" "\$PNPM_HOME/bin"; do
+for _linux_stuff_bin in "\$FNM_DIR" "\$PNPM_HOME/bin" "\$FNM_DIR/aliases/default/bin"; do
   [ -d "\$_linux_stuff_bin" ] || continue
   case ":\${PATH:-}:" in
     *":\$_linux_stuff_bin:"*) ;;
@@ -207,29 +238,22 @@ done
 unset _linux_stuff_bin
 export PATH
 TOOLS
-if [[ -f $tmp/musl-env ]]; then cat "$tmp/musl-env" >> "$tmp/profile"; fi
-mv -T "$tmp/profile" "$profile"
-load_tools='if [ -r "$HOME/.linux-stuff-path.sh" ]; then . "$HOME/.linux-stuff-path.sh"; fi'
-append_once "$load_tools" "$HOME/.zshenv"
+if [[ -f $tmp/musl-env ]]; then cat "$tmp/musl-env" >> "$tmp/path.sh"; fi
+cat "$tmp/path.sh" > "$HOME/.linux-stuff-path.sh"
+cat "$tmp/interactive.zsh" > "$HOME/.linux-stuff.zsh"
+
+load() { echo "if [ -r \"\$HOME/$1\" ]; then . \"\$HOME/$1\"; fi"; }
+append_once "$(load .linux-stuff.zsh)" "$HOME/.zshrc"
+append_once "$(load .linux-stuff-path.sh)" "$HOME/.zshenv"
 # Some distributions reset PATH in /etc/zsh/zprofile.
-append_once "$load_tools" "$HOME/.zprofile"
+append_once "$(load .linux-stuff-path.sh)" "$HOME/.zprofile"
 # Bash reads the first available login file.
 for rc in .bash_profile .bash_login .profile; do
   if [[ -f $HOME/$rc || $rc == .profile ]]; then
-    append_once "$load_tools" "$HOME/$rc"
+    append_once "$(load .linux-stuff-path.sh)" "$HOME/$rc"
     break
   fi
 done
-
-# Standalone Alpine setup has no dev profile.
-if [[ ! -v has_fnm && -f $tmp/musl-env ]]; then
-  while IFS= read -r line; do append_once "$line" "$HOME/.zshrc"; done < "$tmp/musl-env"
-  append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
-fi
-if [[ ${has_fnm:-0} == 0 ]] && ! grep -q 'fnm env ' "$HOME/.zshrc"; then
-  append_once 'if [[ -n ${FNM_MULTISHELL_PATH:-} ]]; then path=("${(@)path:#$FNM_MULTISHELL_PATH/bin}"); fi' "$HOME/.zshrc"
-  append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
-fi
 
 admin sh <<'REMOTE_HELPER'
 #!/bin/sh
@@ -270,7 +294,8 @@ echo "Wrote /etc/profile.d/gitRemoteChanger.sh (git-ssh, git-https)"
 REMOTE_HELPER
 
 # Verify a new shell without inheriting this installer's tool paths.
-clean=(env -u FNM_MULTISHELL_PATH -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
+clean=(env -u FNM_MULTISHELL_PATH -u FNM_DIR -u PNPM_HOME -u FNM_ARCH -u FNM_NODE_DIST_MIRROR
+  -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
 "${clean[@]}" TERM=dumb zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
 if grep -Fq -e "[oh-my-zsh] plugin 'F-Sy-H' not found" -e 'terminfo[' "$tmp/login.log"; then
   echo "Check the Zsh plugin errors above" >&2

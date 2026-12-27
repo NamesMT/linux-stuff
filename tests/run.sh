@@ -77,6 +77,9 @@ else:
     zasync = ta.get('zasync', 'MISSING')
     check('zasync is not an unresolved stub', not zasync.startswith('builtin autoload'), zasync[:60])
 
+tr = scen.get('trace', {})
+check('set -x traces only commands', tr.get('traced') and tr.get('bytes', 0) < 20000, str(tr))
+
 p = scen.get('pnpm', {})
 import re as _re
 _ver = _re.compile(r'^\d+\.\d+\.\d+$')

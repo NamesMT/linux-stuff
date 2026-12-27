@@ -1,0 +1,25 @@
+# Shared by the host installers and the image builds. Expects $tmp.
+install_omz() {
+  curl -fsSL -o "$tmp/zsh-in-docker.sh" \
+    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
+  # It expands $TERM while writing .zshrc. Pass the expansion itself, not this terminal.
+  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
+    -x \
+    -t https://github.com/spaceship-prompt/spaceship-prompt \
+    -a 'SPACESHIP_USER_SHOW=false' \
+    -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
+    -p command-not-found \
+    -p git \
+    -p z \
+    -p https://github.com/zsh-users/zsh-autosuggestions \
+    -p https://github.com/zsh-users/zsh-completions \
+    -p F-Sy-H \
+    -p zsh-autocomplete
+  test -s "$HOME/.zshrc"
+  test -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+  # It also hardcodes en_US.UTF-8. Keep it only where that locale exists.
+  # No grep -q: with pipefail, its early exit would read as a missing locale.
+  if ! locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' >/dev/null; then
+    sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
+  fi
+}

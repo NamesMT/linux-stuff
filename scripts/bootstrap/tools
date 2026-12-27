@@ -4,14 +4,11 @@ fnm install "$node_release" --use
 export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"
 if [[ ! -x $PNPM_HOME/bin/pnpm ]]; then
   curl -fsSL https://get.pnpm.io/install.sh -o "$tmp/pnpm.sh"
-  bash "$tmp/pnpm.sh"
+  # .linux-stuff.zsh owns PATH, so .zshrc needs no pnpm block.
+  PNPM_NO_MODIFY_PATH=1 bash "$tmp/pnpm.sh"
 fi
 export PATH="$PNPM_HOME/bin:$PATH"
 test -x "$PNPM_HOME/bin/pnpm"
-if ! grep -q 'export PNPM_HOME=' "$HOME/.zshrc"; then
-  append_once 'export PNPM_HOME="${PNPM_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/pnpm}"' "$HOME/.zshrc"
-fi
-append_once 'case ":$PATH:" in *":$PNPM_HOME/bin:"*) ;; *) export PATH="$PNPM_HOME/bin:$PATH" ;; esac' "$HOME/.zshrc"
 pnpm i -g @antfu/ni
 touch "$HOME/.nirc"
 awk '!/^(defaultAgent|globalAgent)=/ { print }

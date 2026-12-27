@@ -1,9 +1,0 @@
-# Standalone Alpine setup has no dev profile.
-if [[ ! -v has_fnm && -f $tmp/musl-env ]]; then
-  while IFS= read -r line; do append_once "$line" "$HOME/.zshrc"; done < "$tmp/musl-env"
-  append_once 'export PATH="${FNM_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/fnm}:$PATH"' "$HOME/.zshrc"
-fi
-if [[ ${has_fnm:-0} == 0 ]] && ! grep -q 'fnm env ' "$HOME/.zshrc"; then
-  append_once 'if [[ -n ${FNM_MULTISHELL_PATH:-} ]]; then path=("${(@)path:#$FNM_MULTISHELL_PATH/bin}"); fi' "$HOME/.zshrc"
-  append_once 'eval "$(fnm env --use-on-cd --shell=zsh)"' "$HOME/.zshrc"
-fi

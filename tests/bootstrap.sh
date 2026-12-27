@@ -26,6 +26,9 @@ docker run --rm -v "$PWD/$1/$1-node-dev.sh:/install:ro" "$image" sh -ec '
         zsh "$mode" "command -v fnm node npm pnpm ni >/dev/null && echo ready" 2>&1) || { echo "$output" >&2; exit 1; }
       test "$output" = ready || { echo "$output" >&2; exit 1; }
     done
+    sudo -Hu developer env -i HOME=/home/developer PATH=/usr/local/bin:/usr/bin:/bin \
+      bash -lc "command -v fnm && command -v node && command -v pnpm && command -v ni"
+    test "$(grep -c "[.]linux-stuff[.]zsh" .zshrc)" = 1
     if [ "$1" = alpine ]; then
       sudo -Hu developer env -i HOME=/home/developer /bin/zsh -c "
         [[ \$FNM_ARCH == *-musl && \$FNM_NODE_DIST_MIRROR == https://unofficial-builds.nodejs.org/download/release ]]"

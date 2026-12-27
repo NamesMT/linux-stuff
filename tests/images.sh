@@ -19,8 +19,8 @@ for variant in node node-dev node-aws node-aws-dev; do
     docker run --rm "$image" sh -ec 'aws --version; AWS_PAGER="" aws help >/dev/null'
   fi
   if [[ $variant == *dev ]]; then
-    output=$(docker run --rm --network=none -e TERM=dumb "$image" zsh -lic 'echo ready' 2>&1) || { echo "$output" >&2; exit 1; }
-    test "$output" = ready || { echo "$output" >&2; exit 1; }
+    output=$(docker run --rm --network=none -e TERM=dumb "$image" zsh -lic 'echo ready $TERM' 2>&1) || { echo "$output" >&2; exit 1; }
+    test "$output" = "ready dumb" || { echo "$output" >&2; exit 1; }
     bash tests/run.sh "$image"
     # An uninstalled locale makes glibc bash warn and zsh count bytes.
     docker run --rm "$image" zsh -lic 'x=é; (( ${#x} == 1 )) && test -z "$(bash -c : 2>&1)"'

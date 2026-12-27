@@ -36,8 +36,10 @@ and the host bootstrap one-liners.
   Keep all variants in the same build graph to prevent floating parents leaking into versioned images.
 - Edit shared host fragments in scripts/bootstrap/ and run `python3 scripts/render.py`.
   The public scripts must still work when streamed to Bash. Keep their package setup distro-specific.
-- Keep the autocomplete pin in scripts/bootstrap/zsh and both Dockerfiles aligned.
-  scripts/completions.zsh restores Node and Yarn registration after deferred compinit.
+- Dockerfiles run scripts/bootstrap/{omz,autocomplete,zasync} and append scripts/interactive.zsh.
+  Change shell setup there, never in one consumer.
+- Installers add only a loader line to startup files. Put new behavior in ~/.linux-stuff.zsh or
+  ~/.linux-stuff-path.sh, which a rerun replaces.
 - arch/arch-init.sh manages users and WSL configuration. arch/arch-android-studio-libs.sh installs optional desktop packages.
   alpine/scripts/ contains the fnm, Docker, glibc and Bun helpers.
 - Run `python3 tests/regression.py` and the container checks in tests/README.md.
@@ -103,4 +105,6 @@ and the host bootstrap one-liners.
   Keep scripts/bootstrap/zasync aligned with its upstream zasync_commit so first use works offline.
   Deferred compinit can omit _node and _yarn. Verify both registrations and real Tab behavior on a PTY.
   Load F-Sy-H before zsh-autocomplete to avoid late-bound widget warnings.
+- zsh-in-docker expands $TERM and hardcodes a locale while writing .zshrc. Call it only through install_omz.
+- pnpm/bin must precede the active Node's bin everywhere, or an npm-installed pnpm replaces the standalone one.
 - Run curl separately before executing remote installers. A failed download must abort installation.

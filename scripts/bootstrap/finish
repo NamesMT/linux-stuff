@@ -1,5 +1,6 @@
 # Verify a new shell without inheriting this installer's tool paths.
-clean=(env -u FNM_MULTISHELL_PATH -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
+clean=(env -u FNM_MULTISHELL_PATH -u FNM_DIR -u PNPM_HOME -u FNM_ARCH -u FNM_NODE_DIST_MIRROR
+  -u XDG_DATA_HOME PATH=/usr/local/bin:/usr/bin:/bin)
 "${clean[@]}" TERM=dumb zsh -lic 'fnm --version && node --version && npm --version && pnpm --version && command -v ni && git --version' 2>&1 | tee "$tmp/login.log"
 if grep -Fq -e "[oh-my-zsh] plugin 'F-Sy-H' not found" -e 'terminfo[' "$tmp/login.log"; then
   echo "Check the Zsh plugin errors above" >&2

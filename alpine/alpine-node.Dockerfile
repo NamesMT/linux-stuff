@@ -48,38 +48,18 @@ RUN apk add --no-cache git bash
 # The expressions live in scripts/git-remote-changer.sh, shared with the host bootstraps.
 RUN --mount=type=bind,source=scripts/git-remote-changer.sh,target=/tmp/remote.sh sh /tmp/remote.sh
 
-# zsh-in-docker hardcodes en_US.UTF-8, which the base image does not ship.
-# It also clones full histories. Drop them in this layer, or they stay in the image.
-# curl + guard: a failed fetch must fail the build, not silently ship an image with no zsh config.
-RUN curl -fsSL -o /tmp/zsh-in-docker.sh \
-    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh && \
-  sh -c "$(cat /tmp/zsh-in-docker.sh)" -- \
-  -x \
-  -t https://github.com/spaceship-prompt/spaceship-prompt \
-  -a 'SPACESHIP_USER_SHOW=false' \
-  -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
-  -p command-not-found \
-  -p git \
-  -p z \
-  -p https://github.com/zsh-users/zsh-autosuggestions \
-  -p https://github.com/zsh-users/zsh-completions \
-  -p F-Sy-H \
-  -p zsh-autocomplete && \
-  test -f "$HOME/.zshrc" && rm /tmp/zsh-in-docker.sh && \
-  sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc" && \
-  rm -rf "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git
+# The clones carry full histories. Drop them in this layer, or they stay in the image.
+RUN --mount=type=bind,source=scripts/bootstrap/omz,target=/tmp/omz bash -euo pipefail -c '\
+  tmp=$(mktemp -d); . /tmp/omz; install_omz; \
+  rm -rf "$tmp" "$HOME"/.oh-my-zsh/custom/{plugins,themes}/*/.git'
 
 RUN --mount=type=bind,source=scripts/install-fsh.sh,target=/tmp/fsh.sh bash /tmp/fsh.sh
 
-# Pinned — rationale in AGENTS.md (a floating clone makes image builds non-reproducible).
-RUN plugin="$HOME/.oh-my-zsh/custom/plugins/zsh-autocomplete" && \
-    git init -q "$plugin" && git -C "$plugin" remote add origin https://github.com/marlonrichert/zsh-autocomplete.git && \
-    git -C "$plugin" fetch -q --depth=1 origin 750cf53b56a2484ae2a3ab8892098d29b2755174 && \
-    git -C "$plugin" checkout -q FETCH_HEAD
+RUN --mount=type=bind,source=scripts/bootstrap/autocomplete,target=/tmp/autocomplete bash -eu /tmp/autocomplete
 
 RUN --mount=type=bind,source=scripts/bootstrap/zasync,target=/tmp/zasync bash -eu /tmp/zasync
 
-RUN --mount=type=bind,source=scripts/completions.zsh,target=/tmp/completions.zsh cat /tmp/completions.zsh >> "$HOME/.zshrc"
+RUN --mount=type=bind,source=scripts/interactive.zsh,target=/tmp/interactive.zsh cat /tmp/interactive.zsh >> "$HOME/.zshrc"
 
 FROM node AS node-aws
 # `mandoc` instead of the larger `groff`, so `aws help` can render its man pages.

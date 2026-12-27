@@ -13,57 +13,21 @@ if [[ -e $unfinished || ! -f $omz/oh-my-zsh.sh ]]; then
     echo "Saved previous Zsh configuration at $HOME/.zshrc.backup.$stamp"
   fi
   touch "$unfinished"
-  curl -fsSL -o "$tmp/zsh-in-docker.sh" \
-    https://github.com/deluan/zsh-in-docker/releases/latest/download/zsh-in-docker.sh
-  # Pass the literal expansion through the installer's unquoted heredoc.
-  TERM='${TERM:-}' sh -c "$(cat "$tmp/zsh-in-docker.sh")" -- \
-    -x \
-    -t https://github.com/spaceship-prompt/spaceship-prompt \
-    -a 'SPACESHIP_USER_SHOW=false' \
-    -a 'SPACESHIP_DIR_TRUNC_REPO=false' \
-    -p command-not-found \
-    -p git \
-    -p z \
-    -p https://github.com/zsh-users/zsh-autosuggestions \
-    -p https://github.com/zsh-users/zsh-completions \
-    -p F-Sy-H \
-    -p zsh-autocomplete
-  test -s "$HOME/.zshrc"
-  test -f "$omz/oh-my-zsh.sh"
-  # zsh-in-docker hardcodes en_US.UTF-8. Keep it only where that locale exists.
-  # No grep -q: with pipefail, its early exit would read as a missing locale.
-  if ! locale -a 2>/dev/null | grep -iE '^en_US\.utf-?8$' >/dev/null; then
-    sed -i "s/'en_US\.UTF-8'/'C.UTF-8'/; /^export LANGUAGE=/d" "$HOME/.zshrc"
-  fi
+  install_omz
   rm "$unfinished"
 fi
 touch "$HOME/.zshrc"
 SHELL=$(command -v zsh)
 export SHELL
-# Read the effective configuration once, including files sourced by .zshrc.
-if ! zsh -lic '
-  print -rn -- "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/custom" || exit 1
-  print -r -- ${+functions[omz]} ${+functions[_linux_stuff_completions]} ${+functions[_fnm_autoload_hook]} > "$1/hooks"
+# Ask the loaded configuration, because .zshrc may only source other files.
+if ! TERM=xterm-256color zsh -lic '
+  print -r -- ${+functions[omz]} "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}" > "$1/probe"
 ' zsh "$tmp" > "$tmp/probe.log" 2>&1; then
   cat "$tmp/probe.log" >&2
   exit 1
 fi
-read -r has_omz has_completions has_fnm < "$tmp/hooks"
-custom=$(cat "$tmp/custom")
+read -r has_omz custom < "$tmp/probe"
 [[ $custom == /* ]] || { echo "Expected an absolute ZSH_CUSTOM path" >&2; exit 1; }
-if [[ $has_omz == 0 ]]; then
+if [[ $has_omz == 0 ]] && ! grep -Eq '^[^#]*oh-my-zsh\.sh' "$HOME/.zshrc"; then
   append_once 'source "$HOME/.oh-my-zsh/oh-my-zsh.sh"' "$HOME/.zshrc"
 fi
-plugin="$custom/plugins/zsh-autocomplete"
-pin=750cf53b56a2484ae2a3ab8892098d29b2755174
-if [[ ! -d $plugin/.git ]]; then
-  git init -q "$tmp/plugin"
-  git -C "$tmp/plugin" remote add origin https://github.com/marlonrichert/zsh-autocomplete.git
-  mkdir -p "${plugin%/*}"
-  [[ ! -e $plugin ]] || { echo "Inspect existing $plugin" >&2; exit 1; }
-  mv "$tmp/plugin" "$plugin"
-fi
-if ! git -C "$plugin" cat-file -e "$pin^{commit}" 2>/dev/null; then
-  git -C "$plugin" fetch --depth=1 origin "$pin"
-fi
-git -C "$plugin" checkout -q "$pin"

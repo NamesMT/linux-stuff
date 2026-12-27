@@ -286,6 +286,14 @@ def scenario_typeahead(image: str) -> dict:
     }
 
 
+def scenario_trace(image: str) -> dict:
+    """`set -x` must trace commands without the prompt and plugins around them."""
+    session = Session(image)
+    session.wait_ready()
+    session.send(b'set -x\r', 2.0)
+    out = session.send(b'echo TRACE_7731\r', 3.0)
+    session.close()
+    return {'bytes': len(out), 'traced': '> echo TRACE_7731' in strip_ansi(out)}
 
 
 def scenario_pnpm(image: str) -> dict:
@@ -308,8 +316,7 @@ def scenario_pnpm(image: str) -> dict:
     no_node = sh('''
         set -eu
         binary=$(command -v pnpm)
-        empty=$(mktemp -d)
-        export PATH="$empty"
+        export PATH=/nonexistent
         if command -v node >/dev/null; then exit 1; fi
         "$binary" --version
     ''')
@@ -330,6 +337,7 @@ SCENARIOS = {
     'typing': scenario_typing,
     'autosuggest': scenario_autosuggest,
     'typeahead': scenario_typeahead,
+    'trace': scenario_trace,
 }
 
 

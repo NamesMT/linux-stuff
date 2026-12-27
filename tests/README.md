@@ -1,8 +1,8 @@
 # Interactive zsh smoke tests
 
 Checks what a user actually notices in the `-node-dev` images: clean startup, syntax
-highlighting, Up-arrow history, Tab completion, autosuggestions, type-ahead, and no
-glitching while typing.
+highlighting, Up-arrow history, Tab completion, autosuggestions, type-ahead, quiet `set -x`,
+and no glitching while typing.
 
 ```sh
 bash tests/run.sh namesmt/linux-stuff:alpine-node-dev
@@ -44,7 +44,7 @@ Run from the repository root.
 
 - `python3 tests/static.py` is fast. It runs no installer code and does not reach the network.
 - `python3 tests/regression.py` requires jq and Zsh and runs offline fixtures for WSL, release selection and retries,
-  immutable promotion, missing images, standalone pnpm, musl selection and installer failures.
+  immutable promotion, missing images, standalone pnpm, musl selection, shell startup files and installer failures.
 - `bash tests/bootstrap.sh arch` installs twice as a non-root user in a disposable container,
   checks quiet `TERM=dumb` startup, verifies the other account and switches Node versions. Repeat with ubuntu and alpine.
 - `bash tests/images.sh` checks every local Bake candidate for DISTRO and PNPM_VERSION.
