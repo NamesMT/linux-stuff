@@ -152,8 +152,9 @@ Run initialization as root for a trusted account. It grants wheel sudo access. S
 
 ##### Android Studio prerequisites
 
-Run `bash arch/arch-android-studio-libs.sh` from a checkout for the desktop libraries, fonts, Java and Vulkan packages.
-Install Android Studio and configure emulator acceleration separately.
+Run `bash arch/arch-android-studio-libs.sh` from a checkout for the desktop libraries, fonts, JDK 21, Vulkan packages
+and the tools `avdmanager` needs. It also covers a headless SDK without Android Studio.
+Install Android Studio or the SDK, and configure emulator acceleration, separately.
 
 ##### `arch-node-dev` dev environment setup:
 
